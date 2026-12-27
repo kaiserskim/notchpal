@@ -1,0 +1,335 @@
+import AppKit
+import NotchPalCore
+import Observation
+import SwiftUI
+
+/// Never takes keyboard focus away from the app the user is working in.
+final class NotchPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        isMovable = false
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        ignoresMouseEvents = true
+        // This app is never the active one.
+        allowsToolTipsWhenApplicationIsInactive = true
+        level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+    }
+
+    // The default implementation pushes windows below the menu bar.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+/// Decides what the notch shows, based on where the mouse is and what it drags.
+@MainActor
+final class NotchController {
+    private let model = NotchModel()
+    private let settings: Preferences
+    private let media: MediaController
+    private let shelf: ShelfStore
+    private let openSettings: () -> Void
+
+    private let panel = NotchPanel()
+    private let preview = SnapPreview()
+    private let windows = WindowMover()
+    private var geometry: NotchGeometry?
+    private var screen: NSScreen?
+
+    private var monitors: [Any] = []
+    private var pollTimer: Timer?
+    private var hoverTask: Task<Void, Never>?
+
+    // Drag in progress in another app.
+    private var dragStart: CGPoint?
+    private var dragPasteboardCount = 0
+    private var draggedWindow: WindowInfo?
+    private var lookedUpWindow = false
+
+    // While open.
+    private var openedByDrag = false
+    private var pressBeganInside = false
+    private var wasPressed = false
+    private var outsideSince: Date?
+    private var isTrackingMenu = false
+
+    var hasNotch: Bool { geometry != nil }
+
+    init(settings: Preferences, media: MediaController, shelf: ShelfStore, openSettings: @escaping () -> Void) {
+        self.settings = settings
+        self.media = media
+        self.shelf = shelf
+        self.openSettings = openSettings
+    }
+
+    func start() {
+        let container = DropContainerView(frame: .zero)
+        container.onDragChange = { [weak self] inside in self?.model.isDropTarget = inside }
+        container.onDrop = { [weak self] pasteboard in
+            guard let self else { return false }
+            self.openedByDrag = false
+            return self.shelf.add(from: pasteboard)
+        }
+        let root = RootView(model: model, media: media, shelf: shelf, openSettings: { [weak self] in
+            self?.close()
+            self?.openSettings()
+        })
+        let hosting = ClickThroughHostingView(rootView: root)
+        hosting.sizingOptions = []
+        hosting.safeAreaRegions = []
+        container.addSubview(hosting)
+        panel.contentView = container
+
+        observe(NSApplication.didChangeScreenParametersNotification) { $0.updateScreen() }
+        observe(NSMenu.didBeginTrackingNotification) { $0.isTrackingMenu = true }
+        observe(NSMenu.didEndTrackingNotification) { $0.isTrackingMenu = false }
+        updateScreen()
+        trackWings()
+
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            self?.handle(event.type)
+        }) {
+            monitors.append(monitor)
+        }
+    }
+
+    private func observe(_ name: Notification.Name, _ action: @escaping @MainActor @Sendable (NotchController) -> Void) {
+        _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if let self { action(self) }
+            }
+        }
+    }
+
+    // MARK: Screen
+
+    private func updateScreen() {
+        geometry = nil
+        screen = nil
+        for candidate in NSScreen.screens {
+            if let found = NotchGeometry(
+                screenFrame: candidate.frame, topInset: candidate.safeAreaInsets.top,
+                leftAreaWidth: candidate.auxiliaryTopLeftArea?.width,
+                rightAreaWidth: candidate.auxiliaryTopRightArea?.width) {
+                geometry = found
+                screen = candidate
+                break
+            }
+        }
+        close()
+        guard let geometry else {
+            // Lid closed, or a Mac without a notch.
+            panel.orderOut(nil)
+            return
+        }
+        model.notchSize = geometry.notch.size
+        model.picker = SnapPicker(notchHeight: geometry.notch.height, canRestore: true)
+        // The panel always has room for the largest state; SwiftUI animates inside it.
+        let sizes = [NotchModel.Mode.open, .windows].map(model.contentSize(for:))
+        let size = CGSize(width: sizes.map(\.width).max()! + 60, height: sizes.map(\.height).max()! + 40)
+        panel.setFrame(geometry.contentFrame(size: size), display: true)
+        panel.orderFrontRegardless()
+    }
+
+    private func trackWings() {
+        let shows = withObservationTracking {
+            settings.showMusicInNotch && media.nowPlaying?.isPlaying == true
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.trackWings() }
+        }
+        if model.showsWings != shows { model.showsWings = shows }
+    }
+
+    private func contentFrame(_ mode: NotchModel.Mode? = nil) -> CGRect {
+        geometry?.contentFrame(size: model.contentSize(for: mode ?? model.mode)) ?? .zero
+    }
+
+    // MARK: Mouse events in other apps
+
+    private func handle(_ type: NSEvent.EventType) {
+        guard geometry != nil else { return }
+        let location = NSEvent.mouseLocation
+        switch type {
+        case .mouseMoved:
+            // The button is up, so a window drag ended without us noticing.
+            if model.mode == .windows { close() }
+            pointerMoved(location)
+        case .leftMouseDown:
+            dragStart = location
+            dragPasteboardCount = NSPasteboard(name: .drag).changeCount
+            draggedWindow = nil
+            lookedUpWindow = false
+            if model.mode == .closed, NotchGeometry.hitArea(contentFrame()).contains(location) { open(byDrag: false) }
+        case .leftMouseDragged:
+            pointerDragged(location)
+        case .leftMouseUp:
+            finishWindowDrag()
+            dragStart = nil
+        default:
+            break
+        }
+    }
+
+    private func pointerMoved(_ location: CGPoint) {
+        guard model.mode == .closed, settings.openOnHover else { return }
+        guard NotchGeometry.hitArea(contentFrame()).contains(location) else {
+            hoverTask?.cancel()
+            hoverTask = nil
+            return
+        }
+        guard hoverTask == nil else { return }
+        // A short delay so that crossing the menu bar does not open the notch.
+        hoverTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, let self else { return }
+            self.hoverTask = nil
+            if self.model.mode == .closed,
+               NotchGeometry.hitArea(self.contentFrame()).contains(NSEvent.mouseLocation) {
+                self.open(byDrag: false)
+            }
+        }
+    }
+
+    private func pointerDragged(_ location: CGPoint) {
+        guard let geometry, let start = dragStart else { return }
+
+        if model.mode == .windows {
+            updateHoveredLayout(location)
+            return
+        }
+        // Remember which window is under the pointer before it has moved far.
+        if !lookedUpWindow, hypot(location.x - start.x, location.y - start.y) > 3 {
+            lookedUpWindow = true
+            draggedWindow = settings.windowSnapping ? windows.window(at: start) : nil
+        }
+        guard model.mode == .closed, geometry.fileTrigger.contains(location) else { return }
+
+        let pasteboard = NSPasteboard(name: .drag)
+        if pasteboard.changeCount != dragPasteboardCount {
+            if DropContainerView.canAccept(pasteboard) { open(byDrag: true) }
+        } else if geometry.windowTrigger.contains(location), let window = draggedWindow, let now = windows.currentInfo(of: window),
+                  WindowMotion.classify(from: window.frame, to: now.frame) == .moved {
+            model.picker = SnapPicker(notchHeight: geometry.notch.height, canRestore: windows.canRestore(window))
+            model.canMoveWindows = WindowMover.isTrusted
+            setMode(.windows)
+            updateHoveredLayout(location)
+        }
+    }
+
+    // MARK: Window snapping
+
+    private func updateHoveredLayout(_ location: CGPoint) {
+        let frame = contentFrame(.windows)
+        guard NotchGeometry.hitArea(frame, side: 30, below: 30).contains(location) else {
+            preview.hide()
+            setMode(.closed)
+            return
+        }
+        guard model.canMoveWindows else { return }
+        let point = CGPoint(x: location.x - frame.minX, y: frame.maxY - location.y)
+        let layout = model.picker.layout(at: point)
+        guard layout != model.hoveredLayout else { return }
+        model.hoveredLayout = layout
+        if let layout, let target = targetFrame(for: layout) {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            preview.show(ScreenSpace.flip(target, primaryHeight: WindowMover.primaryHeight), below: panel)
+        } else {
+            preview.hide()
+        }
+    }
+
+    /// In Accessibility coordinates (top-left origin).
+    private func targetFrame(for layout: SnapLayout) -> CGRect? {
+        guard let visible = visibleArea, let window = draggedWindow else { return nil }
+        return layout.frame(in: visible, gap: settings.windowGap) ?? windows.restoreFrame(for: window)
+    }
+
+    private var visibleArea: CGRect? {
+        screen.map { ScreenSpace.flip($0.visibleFrame, primaryHeight: WindowMover.primaryHeight) }
+    }
+
+    private func finishWindowDrag() {
+        guard model.mode == .windows else { return }
+        let layout = model.hoveredLayout
+        let needsPermission = !model.canMoveWindows
+        preview.hide()
+        setMode(.closed)
+        if needsPermission {
+            WindowMover.requestAccess()
+        } else if let layout, let target = targetFrame(for: layout), let window = draggedWindow, let visibleArea {
+            windows.move(window, to: target, within: visibleArea, isRestore: layout == .restore)
+        }
+    }
+
+    // MARK: Opening and closing
+
+    private func open(byDrag: Bool) {
+        hoverTask?.cancel()
+        hoverTask = nil
+        openedByDrag = byDrag
+        pressBeganInside = false
+        wasPressed = NSEvent.pressedMouseButtons != 0
+        outsideSince = nil
+        shelf.refresh()
+        setMode(.open)
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+
+        // Polling only while open is simpler and more reliable than tracking
+        // areas, which a panel that never becomes key does not always get.
+        pollTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        pollTimer = timer
+        poll()
+    }
+
+    private func close() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+        preview.hide()
+        setMode(.closed)
+    }
+
+    private func setMode(_ mode: NotchModel.Mode) {
+        model.hoveredLayout = nil
+        model.isDropTarget = false
+        if mode != .open { panel.ignoresMouseEvents = true }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { model.mode = mode }
+    }
+
+    private func poll() {
+        guard model.mode == .open else { return }
+        let location = NSEvent.mouseLocation
+        let inside = NotchGeometry.hitArea(contentFrame(), side: openedByDrag ? 24 : 6, below: openedByDrag ? 24 : 6)
+            .contains(location)
+        let pressed = NSEvent.pressedMouseButtons != 0
+        if pressed && !wasPressed { pressBeganInside = inside }
+        wasPressed = pressed
+
+        // Let clicks beside the visible content reach whatever is behind it.
+        panel.ignoresMouseEvents = !inside
+
+        // Stay open during a menu, or while dragging a file out or scrubbing.
+        if inside || isTrackingMenu || (pressed && pressBeganInside) {
+            outsideSince = nil
+        } else if let since = outsideSince {
+            if Date().timeIntervalSince(since) > 0.3 { close() }
+        } else {
+            outsideSince = Date()
+        }
+    }
+}
+
+/// Accepts the first click even though the panel is never the key window.
+final class ClickThroughHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
