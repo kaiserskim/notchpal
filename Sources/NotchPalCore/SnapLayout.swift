@@ -109,17 +109,16 @@ public struct SnapPicker: Equatable, Sendable {
     public let zones: [Zone]
     public let size: CGSize
 
-    public init(notchHeight: CGFloat, canRestore: Bool) {
+    /// `showsAll` adds the less common layouts.
+    public init(notchHeight: CGFloat, canRestore: Bool, showsAll: Bool = false) {
         var groups: [[SnapLayout]] = [
             [.leftHalf, .rightHalf],
-            [.topHalf, .bottomHalf],
-            [.maximize],
-            [.topLeft, .topRight, .bottomLeft, .bottomRight],
             [.leftThird, .middleThird, .rightThird],
-            [.leftTwoThirds],
-            [.rightTwoThirds],
+            [.topLeft, .topRight, .bottomLeft, .bottomRight],
+            [.maximize],
             [.center],
         ]
+        if showsAll { groups += [[.topHalf, .bottomHalf], [.leftTwoThirds], [.rightTwoThirds]] }
         if canRestore { groups.append([.restore]) }
 
         let top = notchHeight + 12

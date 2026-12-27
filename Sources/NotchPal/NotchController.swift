@@ -42,6 +42,8 @@ final class NotchPanel: NSPanel {
         // This app is never the active one.
         allowsToolTipsWhenApplicationIsInactive = true
         level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+        // Like the notch itself, whatever the system appearance.
+        appearance = NSAppearance(named: .darkAqua)
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
     }
 
@@ -95,7 +97,7 @@ final class NotchController {
         let container = DropContainerView(frame: .zero)
         container.onDragChange = { [weak self] inside in self?.model.isDropTarget = inside }
         container.onDrop = { [weak self] pasteboard in
-            guard let self else { return false }
+            guard let self, self.settings.showFiles else { return false }
             self.openedByDrag = false
             return self.shelf.add(from: pasteboard)
         }
@@ -115,7 +117,7 @@ final class NotchController {
         observe(NSMenu.didBeginTrackingNotification) { $0.isTrackingMenu = true }
         observe(NSMenu.didEndTrackingNotification) { $0.isTrackingMenu = false }
         updateScreen()
-        trackWings()
+        trackContent()
         if NSApp.isActive { watchPointerWhileActive() }
 
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseUp]
@@ -152,19 +154,25 @@ final class NotchController {
         model.notchSize = geometry.notch.size
         model.picker = SnapPicker(notchHeight: geometry.notch.height, canRestore: true)
         // The panel always has room for the largest state; SwiftUI animates inside it.
-        let sizes = [NotchModel.Mode.open, .windows].map(model.contentSize(for:))
-        let size = CGSize(width: sizes.map(\.width).max()! + 60, height: sizes.map(\.height).max()! + 40)
+        let picker = SnapPicker(notchHeight: geometry.notch.height, canRestore: true, showsAll: true).size
+        let size = CGSize(width: max(picker.width, NotchModel.maximumWidth) + 80,
+                          height: max(picker.height, geometry.notch.height + NotchModel.bodyHeight) + 50)
         panel.setFrame(geometry.contentFrame(size: size), display: true)
         panel.orderFrontRegardless()
     }
 
-    private func trackWings() {
-        let shows = withObservationTracking {
-            settings.showMusicInNotch && media.nowPlaying?.isPlaying == true
+    /// Keeps the size of the notch in step with what there is to show.
+    private func trackContent() {
+        let (wings, music, files) = withObservationTracking {
+            (settings.showMusic && settings.showMusicInNotch && media.nowPlaying?.isPlaying == true,
+             settings.showMusic && (media.nowPlaying != nil || media.isUnavailable),
+             settings.showFiles)
         } onChange: { [weak self] in
-            Task { @MainActor in self?.trackWings() }
+            Task { @MainActor in self?.trackContent() }
         }
-        if model.showsWings != shows { model.showsWings = shows }
+        if model.showsWings != wings { model.showsWings = wings }
+        if model.showsMusic != music { model.showsMusic = music }
+        if model.showsFiles != files { model.showsFiles = files }
     }
 
     private func contentFrame(_ mode: NotchModel.Mode? = nil) -> CGRect {
@@ -204,7 +212,7 @@ final class NotchController {
             dragPasteboardCount = NSPasteboard(name: .drag).changeCount
             draggedWindow = nil
             lookedUpWindow = false
-            if model.mode == .closed, NotchGeometry.hitArea(contentFrame()).contains(location) { open(byDrag: false) }
+            if model.mode == .closed, settings.hasNotchContent, NotchGeometry.hitArea(contentFrame()).contains(location) { open(byDrag: false) }
         case .leftMouseDragged:
             pointerDragged(location)
         case .leftMouseUp:
@@ -216,7 +224,7 @@ final class NotchController {
     }
 
     private func pointerMoved(_ location: CGPoint) {
-        guard geometry != nil, model.mode == .closed, settings.openOnHover else { return }
+        guard geometry != nil, model.mode == .closed, settings.openOnHover, settings.hasNotchContent else { return }
         guard NotchGeometry.hitArea(contentFrame()).contains(location) else {
             hoverTask?.cancel()
             hoverTask = nil
@@ -251,10 +259,11 @@ final class NotchController {
 
         let pasteboard = NSPasteboard(name: .drag)
         if pasteboard.changeCount != dragPasteboardCount {
-            if DropContainerView.canAccept(pasteboard) { open(byDrag: true) }
+            if settings.showFiles, DropContainerView.canAccept(pasteboard) { open(byDrag: true) }
         } else if geometry.windowTrigger.contains(location), let window = draggedWindow, let now = windows.currentInfo(of: window),
                   WindowMotion.classify(from: window.frame, to: now.frame) == .moved {
-            model.picker = SnapPicker(notchHeight: geometry.notch.height, canRestore: windows.canRestore(window))
+            model.picker = SnapPicker(notchHeight: geometry.notch.height, canRestore: windows.canRestore(window),
+                                      showsAll: settings.showAllLayouts)
             model.canMoveWindows = WindowMover.isTrusted
             setMode(.windows)
             updateHoveredLayout(location)

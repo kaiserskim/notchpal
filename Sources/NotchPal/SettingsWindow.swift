@@ -13,7 +13,7 @@ final class SettingsWindow {
         if window == nil {
             let hosting = NSHostingController(rootView: SettingsView(settings: settings))
             let window = NSWindow(contentViewController: hosting)
-            window.title = "NotchPal"
+            window.title = "NotchPal Settings"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             // The window has no size until SwiftUI has laid it out.
@@ -41,35 +41,58 @@ struct SettingsView: View {
                       systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
             }
-            Section("Windows") {
-                Toggle("Show layouts when a window is dragged to the notch", isOn: $settings.windowSnapping)
-                LabeledContent("Permission to move windows") {
-                    if isTrusted {
-                        Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                    } else {
-                        Button("Allow in System Settings…") { WindowMover.requestAccess() }
-                    }
-                }
-                LabeledContent("Space between windows") {
-                    Slider(value: $settings.windowGap, in: 0...24, step: 2).frame(width: 140)
-                    Text("\(Int(settings.windowGap)) pt").monospacedDigit().frame(width: 40, alignment: .trailing)
+            Section {
+                FeatureToggle("Music", "Control what is playing", "music.note", .pink, isOn: $settings.showMusic)
+                if settings.showMusic {
+                    Toggle("Show the album cover beside the notch", isOn: $settings.showMusicInNotch)
                 }
             }
-            Section("Notch") {
-                Toggle("Open when the pointer rests on the notch", isOn: $settings.openOnHover)
-                Toggle("Show the album cover beside the notch while music plays", isOn: $settings.showMusicInNotch)
-                Toggle("Open NotchPal at login", isOn: $launchAtLogin)
+            Section {
+                FeatureToggle("Files", "Drop files on the notch to keep, convert or move them", "tray.full.fill", .blue,
+                              isOn: $settings.showFiles)
+            }
+            Section {
+                FeatureToggle("Window Layouts", "Drag a window to the notch to arrange it", "rectangle.split.2x1.fill", .indigo,
+                              isOn: $settings.windowSnapping)
+                if settings.windowSnapping {
+                    if !isTrusted {
+                        LabeledContent("Needs permission to move windows") {
+                            Button("Allow…") { WindowMover.requestAccess() }
+                        }
+                    }
+                    Toggle("Show more layouts", isOn: $settings.showAllLayouts)
+                    LabeledContent("Space between windows") {
+                        Slider(value: $settings.windowGap, in: 0...24).frame(width: 130)
+                        Text("\(Int(settings.windowGap)) pt")
+                            .monospacedDigit().foregroundStyle(.secondary).frame(width: 36, alignment: .trailing)
+                    }
+                }
+            }
+            Section {
+                Picker("Open the notch by", selection: $settings.openOnHover) {
+                    Text("Pointing at it").tag(true)
+                    Text("Clicking it").tag(false)
+                }
+                Toggle(isOn: $settings.showMenuBarIcon) {
+                    Text("Show in menu bar")
+                    if !settings.showMenuBarIcon {
+                        Text("To get back here, open NotchPal again or use the gear in the notch.")
+                    }
+                }
+                Toggle("Open at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, enabled in setLaunchAtLogin(enabled) }
                 if let loginError { Text(loginError).font(.caption).foregroundStyle(.orange) }
             }
             HStack {
-                Text("Open NotchPal again to get back to this window.").font(.caption).foregroundStyle(.secondary)
+                Text("NotchPal \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
+                    .foregroundStyle(.secondary)
                 Spacer()
                 Button("Quit NotchPal") { NSApp.terminate(nil) }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480)
+        .scrollDisabled(true)
+        .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
         // There is no notification for this permission changing.
         .onReceive(refresh) { _ in isTrusted = WindowMover.isTrusted }
@@ -83,6 +106,39 @@ struct SettingsView: View {
         } catch {
             loginError = error.localizedDescription
             launchAtLogin = !enabled
+        }
+    }
+}
+
+/// Main switch of a feature, with an icon like the ones in System Settings.
+private struct FeatureToggle: View {
+    let title: String
+    let detail: String
+    let symbol: String
+    let color: Color
+    @Binding var isOn: Bool
+
+    init(_ title: String, _ detail: String, _ symbol: String, _ color: Color, isOn: Binding<Bool>) {
+        self.title = title
+        self.detail = detail
+        self.symbol = symbol
+        self.color = color
+        _isOn = isOn
+    }
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background(color.gradient, in: RoundedRectangle(cornerRadius: 6))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+            }
         }
     }
 }
