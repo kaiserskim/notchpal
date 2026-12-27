@@ -48,8 +48,11 @@ check("previous size", close(textEdit(), original), "\(textEdit()) want \(origin
 // Dragging out of the picker again must not snap
 grab(); drag(CGPoint(x: midX, y: 14)); pause(0.4); drag(CGPoint(x: 700, y: 500)); pause(0.4); release(); pause(1)
 check("leaving the picker cancels", abs(textEdit().width - original.width) <= 3, "\(textEdit())")
-// Sliding a window along the menu bar must not bring up layouts
-grab(); let bar = visible.minY + 14; drag(CGPoint(x: midX - 250, y: bar)); drag(CGPoint(x: midX, y: bar)); pause(0.4)
+// Sliding a window that is already at the menu bar along it must not bring up layouts
+let bar = visible.minY + 14
+grab(); drag(CGPoint(x: midX - 250, y: bar)); release(); pause(0.6)
+check("the window is at the menu bar", abs(textEdit().minY - visible.minY) <= 6, "\(textEdit())")
+grab(); drag(CGPoint(x: midX, y: bar)); pause(0.4)
 check("moving along the menu bar does not show layouts", !isExpanded()); shot("07-slide")
 drag(CGPoint(x: 700, y: 500)); release(); pause(0.5)
 script("tell application \"TextEdit\" to quit"); pause(1)

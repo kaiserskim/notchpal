@@ -33,6 +33,8 @@ shell("/usr/bin/sudo", ["/usr/bin/sqlite3", "/Library/Application Support/com.ap
     INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier)
     VALUES ('kTCCServiceAccessibility', 'app.notchpal.NotchPal', 0, 2, 4, 1, 0, 'UNUSED');
     """])
+// System Settings announces it like this. Without that, macOS keeps giving running apps the old answer.
+DistributedNotificationCenter.default().postNotificationName(Notification.Name("com.apple.accessibility.api"), object: nil, userInfo: nil, deliverImmediately: true)
 openSettings(); openPage("Windows"); check("Settings notices", eventually { setting("Allow…") == nil }); settingsShot("a7-allowed"); closeSettings()
 placeTextEdit(start)
 grab(); drag(stop); pause(0.5); shot("a8-drag-allowed")
