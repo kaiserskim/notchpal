@@ -51,20 +51,46 @@ final class ConverterTests: XCTestCase {
         XCTAssertEqual([result.pixelsWide, result.pixelsHigh], [20, 40])
     }
 
+    /// "R" for red, "w" for white, "?" for anything else, sampled across the middle row.
+    private func middleRow(_ image: NSBitmapImageRep) -> String {
+        (0..<10).map { step in
+            let x = image.pixelsWide * (2 * step + 1) / 20
+            guard let color = image.colorAt(x: x, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB) else { return "?" }
+            if color.redComponent > 0.9 && color.greenComponent < 0.3 { return "R" }
+            return color.greenComponent > 0.9 ? "w" : "?"
+        }.joined()
+    }
+
     func testPDFPagesBecomeImages() throws {
-        let document = PDFDocument()
-        for index in 0..<2 {
-            let image = NSImage(cgImage: makeImage(), size: NSSize(width: 72, height: 36))
-            document.insert(try XCTUnwrap(PDFPage(image: image)), at: index)
-        }
         let input = file("two.pdf")
-        XCTAssertTrue(document.write(to: input))
+        // The visible part of the page does not start at the origin.
+        var box = CGRect(x: 100, y: 50, width: 72, height: 36)
+        let context = try XCTUnwrap(CGContext(input as CFURL, mediaBox: &box, nil))
+        for _ in 0..<2 {
+            context.beginPDFPage(nil)
+            context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 100, y: 50, width: 36, height: 36))
+            context.endPDFPage()
+        }
+        context.closePDF()
         let folder = try PDFConversion.convert(input, to: .png, output: file("two.png"))
         let pages = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
         XCTAssertEqual(pages, ["two - page 1.png", "two - page 2.png"])
-        let color = try XCTUnwrap(load(folder.appendingPathComponent(pages[0])).colorAt(x: 20, y: 20)?.usingColorSpace(.sRGB))
-        XCTAssertGreaterThan(color.redComponent, 0.9)
-        XCTAssertLessThan(color.greenComponent, 0.3)
+        for page in pages {
+            let image = try load(folder.appendingPathComponent(page))
+            XCTAssertEqual([image.pixelsWide, image.pixelsHigh], [200, 100])
+            XCTAssertEqual(middleRow(image), "RRRRRwwwww")
+        }
+    }
+
+    func testImageBecomesPDFPageOfTheSameSize() throws {
+        let png = file("a.png"), pdf = file("a.pdf")
+        try ImageConversion.write(makeImage(), to: .png, output: png)
+        try ImageConversion.convert(png, to: .pdf, output: pdf)
+        let page = try XCTUnwrap(PDFDocument(url: pdf)?.page(at: 0))
+        XCTAssertEqual(page.bounds(for: .cropBox), CGRect(x: 0, y: 0, width: 40, height: 20))
+        let back = try PDFConversion.convert(pdf, to: .png, output: file("back.png"))
+        XCTAssertEqual(middleRow(try load(back)), "RRRRRwwwww")
     }
 
     func testDocxToPDFWithBuiltInEngine() async throws {
