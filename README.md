@@ -2,6 +2,8 @@
 
 A free, open source app that puts the MacBook notch to work. It never goes online.
 
+![The open notch with music, files, clipboard history, notes, saved windows and window layouts](docs/notch.jpg)
+
 - **Arrange windows.** Drag a window up to the notch and drop it on a layout: halves, thirds, quarters, centered, full screen, or back to its previous size. An outline shows where it will land.
 - **Control music.** Album cover, title, position and playback buttons for whatever is playing, including Spotify, Apple Music and browser tabs.
 - **Handle files.** Drop files on the notch to park them there. Then drag them out somewhere else, copy and paste, copy or move them to a folder, AirDrop them, or convert them. Merge PDFs into one, or copy the text in an image.
@@ -15,6 +17,10 @@ NotchPal does not show the time, calendar, battery or anything else the menu bar
 On macOS 26 and later the open notch is Liquid Glass. Earlier versions get a blurred material.
 
 Each feature has a tab of its own, so the notch shows one thing at a time. It opens on the tab you used last, or one you choose, and switches to Files by itself when you drag a file in. Tabs of features that are off are not there.
+
+Everything can be adjusted in Settings:
+
+![The General and Files pages of Settings](docs/settings.jpg)
 
 ## Requirements
 

@@ -189,6 +189,8 @@ struct FeatureIcon: View {
             .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(color.gradient, in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+            // macOS names some symbols, and the name is next to it already.
+            .accessibilityHidden(true)
     }
 }
 

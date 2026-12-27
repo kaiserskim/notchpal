@@ -68,14 +68,14 @@ private struct TabList: View {
             ForEach(settings.tabOrder) { tab in
                 let isOn = Feature(tab).isOn
                 HStack(spacing: 8) {
-                    Image(systemName: tab.symbol).frame(width: 20)
+                    Image(systemName: tab.symbol).frame(width: 20).accessibilityHidden(true)
                     Text(tab.title)
                     Spacer()
                     Toggle(tab.title, isOn: Binding { settings[keyPath: isOn] } set: { settings[keyPath: isOn] = $0 })
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.mini)
-                    Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+                    Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
                 }
                 .frame(height: 22)
                 .contextMenu {
