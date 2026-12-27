@@ -1,16 +1,26 @@
 name: UI test
 
+# Macs are by far the most expensive machines, so this does not run on every push.
 on:
   workflow_dispatch:
-  push:
-    branches: [main, "claude/**"]
+    inputs:
+      os:
+        description: Only on this version of macOS
+        type: choice
+        options: [all, macos-15, macos-26]
+      suite:
+        description: Only this suite
+        type: choice
+        options: [all, basics, features, settings, models]
+  pull_request:
+    paths: [".github/workflows/ui-test.yml", "Package.*", "Resources/**", "scripts/**", "Sources/**", "Tests/UI/**", "Vendor/**"]
 
 permissions:
   contents: read
 
 concurrency:
   group: ui-test-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 
 jobs:
   # Built once with the newest SDK, then tried with and without Liquid Glass.
@@ -34,8 +44,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
-        suite: [basics, features, settings]
+        os: ${{ fromJSON(inputs.os && inputs.os != 'all' && format('["{0}"]', inputs.os) || '["macos-15", "macos-26"]') }}
+        suite: ${{ fromJSON(inputs.suite && inputs.suite != 'all' && format('["{0}"]', inputs.suite) || '["basics", "features", "settings", "models"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:

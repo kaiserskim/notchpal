@@ -94,12 +94,12 @@ openSettings(); openPage("Windows"); toggle("Show more layouts"); slide("Space b
 let gap = CGFloat(Double(preference("windowGap")) ?? 0)
 closeSettings(); openTextEdit(); placeTextEdit(CGRect(x: 200, y: 260, width: 620, height: 400))
 grab(); drag(CGPoint(x: midX, y: 60)); drag(CGPoint(x: midX, y: 14)); pause(0.5); shot("82-more-layouts")
-drag(tile(0, 0.25, 0.5, tiles: 9)); pause(0.4); release(); pause(1.3); shot("83-gap", full: true)
+drag(tile(0, 0.25, 0.5, tiles: 8)); pause(0.4); release(); pause(1.3); shot("83-gap", full: true)
 check("windows keep the chosen distance", gap > 0 && abs(textEdit().minX - visible.minX - gap) <= 3 && abs(textEdit().maxY - visible.maxY + gap) <= 3, "\(textEdit()), gap \(gap)")
-script("tell application \"TextEdit\" to quit saving no"); pause(1)
+quitTextEdit()
 
 // 9. Volume and brightness
-openSettings(); openPage("Volume & Brightness"); choose("Show the level as", "Number"); slide("Show it for", to: 1); toggle("Brightness"); settingsShot("84-levels-changed")
+openSettings(); openPage("Volume & Brightness"); clickElement("Number"); pause(0.4); slide("Show it for", to: 1); toggle("Brightness"); settingsShot("84-levels-changed")
 func hasWings() -> Bool { let c = pixel(midX - 150, 10); return c.redComponent + c.greenComponent + c.blueComponent < 0.05 }
 shell("/usr/bin/osascript", ["-e", "set volume output volume 50"]); pause(5)
 mediaKey(2); check("brightness can be left out", !hasWings())
@@ -107,7 +107,7 @@ mediaKey(0); shot("85-volume-number"); pause(2.5); check("shown for longer", has
 toggle("Volume"); mediaKey(0); check("volume can be left out", !hasWings()); toggle("Volume")
 
 // 10. Everything stays that way
-closeSettings(); relaunch()
+closeSettings(); quit(); launch()
 openNotch(); check("tabs keep their order after a restart", tabs() == ["Windows", "Music", "Files", "Notes", "Clipboard"], "\(tabs())"); leave()
 openSettings(); openPage("Volume & Brightness"); settingsShot("86-after-restart")
 check("settings survive a restart", preference("levelAsNumber") == "1" && preference("clipboardLimit") == "10", preference("levelAsNumber") + " " + preference("clipboardLimit"))

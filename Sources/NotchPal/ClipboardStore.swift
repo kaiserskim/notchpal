@@ -19,6 +19,8 @@ final class ClipboardStore {
     @ObservationIgnored private var lastChange = 0
     @ObservationIgnored private var nextExpiry: Date?
     @ObservationIgnored private var thumbnails: [UUID: NSImage] = [:]
+    @ObservationIgnored private var front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+    @ObservationIgnored private var previous: (app: String?, until: Date)?
 
     init(settings: Preferences, status: StatusCenter) {
         self.settings = settings
@@ -27,6 +29,15 @@ final class ClipboardStore {
             forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 if let self, self.settings.clearClipboardOnLock { self.clear() }
+            }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] notification in
+            let app = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.previous = (self.front, Date())
+                self.front = app
             }
         }
         track()
@@ -74,13 +85,16 @@ final class ClipboardStore {
         }
         #endif
         let types = Set((pasteboard.pasteboardItems ?? []).flatMap(\.types) + (pasteboard.types ?? [])).map(\.rawValue)
-        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        // Someone who copies a password often switches apps right away.
+        let left = previous.flatMap { $0.until.timeIntervalSinceNow > -2 ? $0.app : nil }
         // The kind of content comes first: private content is never even read.
         let ignored = ClipboardPrivacy.defaultIgnoredApps + settings.ignoredApps
-        guard ClipboardPrivacy.allows(types: types, sources: [front], ignoredApps: ignored) else { return }
+        guard ClipboardPrivacy.allows(types: types, sources: [front, left], ignoredApps: ignored) else { return }
         let named = types.contains(ClipboardPrivacy.sourceType)
             ? pasteboard.string(forType: NSPasteboard.PasteboardType(ClipboardPrivacy.sourceType)) : nil
-        guard ClipboardPrivacy.allows(types: [], sources: [named], ignoredApps: ignored), let content = read() else { return }
+        guard ClipboardPrivacy.allows(types: [], sources: [named], ignoredApps: ignored), let content = read(),
+              // Something else, that has not been checked, may have been copied meanwhile.
+              pasteboard.changeCount == lastChange else { return }
         history.add(ClipboardEntry(content: content, source: named ?? front, date: Date()))
         nextExpiry = history.expire(now: Date())
         thumbnails = thumbnails.filter { id, _ in history.entries.contains { $0.id == id } }

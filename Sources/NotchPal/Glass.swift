@@ -16,12 +16,17 @@ struct NotchBackground: View {
 
     var body: some View {
         let isClosed = model.mode == .closed
-        // Without wings the closed shape must hide completely behind the notch.
-        let shape = NotchShape(topRadius: isClosed ? (model.wingWidth > 0 ? 5 : 0) : 10, bottomRadius: isClosed ? 10 : 28)
+        let isIsland = model.kind == .island
+        // The corners of the notch grow with it. At rest the shape must hide
+        // behind them completely, so it is rounder than they are.
+        let scale = model.notchSize.height / 32
+        let shape = isIsland ? NotchShape(topRadius: 0, bottomRadius: isClosed ? 17 : 26, isFloating: true)
+            : NotchShape(topRadius: isClosed ? (model.isAtRest ? 0 : 5) : 10,
+                         bottomRadius: isClosed ? (model.isAtRest ? 15 : 11) * scale : 28)
         let height = model.contentSize(for: model.mode).height
         let notchPart = model.notchSize.height / height
         ZStack {
-            if !isClosed { GlassLayer(shape: shape).transition(.opacity) }
+            if !isClosed || isIsland { GlassLayer(shape: shape).transition(.opacity) }
             if model.mode == .open, model.tab == .music, let artwork {
                 // A hint of the album's colors behind the player.
                 Image(nsImage: artwork)
@@ -33,14 +38,14 @@ struct NotchBackground: View {
                     .clipShape(shape)
                     .transition(.opacity)
             }
-            shape.fill(LinearGradient(
+            if isIsland { shape.fill(Color.black.opacity(Self.dimming)) } else { shape.fill(LinearGradient(
                 stops: [
                     .init(color: .black, location: 0),
                     .init(color: .black, location: min(1, notchPart)),
                     .init(color: .black.opacity(isClosed ? 1 : Self.dimming), location: min(1, notchPart + 36 / height)),
                     .init(color: .black.opacity(isClosed ? 1 : Self.dimming), location: 1),
                 ],
-                startPoint: .top, endPoint: .bottom))
+                startPoint: .top, endPoint: .bottom)) }
         }
     }
 }

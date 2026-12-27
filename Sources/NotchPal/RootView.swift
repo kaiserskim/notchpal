@@ -2,10 +2,12 @@ import NotchPalCore
 import SwiftUI
 
 /// Hangs from the top edge: small outward curves where it meets the edge of the
-/// screen, large round corners at the bottom, like the notch itself.
+/// screen, large round corners at the bottom, like the notch itself. Below an
+/// island it floats, with four round corners.
 struct NotchShape: Shape {
     var topRadius: CGFloat
     var bottomRadius: CGFloat
+    var isFloating = false
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(topRadius, bottomRadius) }
@@ -13,6 +15,9 @@ struct NotchShape: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
+        if isFloating {
+            return Path(roundedRect: rect, cornerRadius: min(bottomRadius, rect.height / 2), style: .continuous)
+        }
         let top = min(topRadius, rect.height / 2)
         let bottom = min(bottomRadius, rect.height / 2)
         var path = Path()
@@ -58,7 +63,9 @@ struct RootView: View {
             NotchBackground(model: model, artwork: settings.tintWithArtwork ? media.artwork : nil)
             content.clipped()
         }
+        .opacity(model.isAtRest && model.kind == .island ? 0 : 1)
         .frame(width: size.width, height: size.height)
+        // Room for the shadow, and for an animation to overshoot.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: size)
@@ -68,7 +75,9 @@ struct RootView: View {
     @ViewBuilder private var content: some View {
         switch model.mode {
         case .closed:
-            if let level = model.level {
+            if let level = model.level, model.kind == .island {
+                LevelCapsule(level: level, asNumber: settings.levelAsNumber).transition(.opacity)
+            } else if let level = model.level {
                 LevelWings(level: level, asNumber: settings.levelAsNumber,
                            notchWidth: model.notchSize.width, wingWidth: model.wingWidth)
                     .transition(.opacity)
@@ -120,7 +129,7 @@ struct RootView: View {
                 .accessibilityLabel("Settings")
             }
             .padding(.horizontal, 12)
-            .frame(height: model.notchSize.height)
+            .frame(height: model.headerHeight)
 
             Group {
                 switch model.tab {

@@ -40,6 +40,26 @@ struct LevelWings: View {
     }
 }
 
+/// The same in one piece, below an island.
+struct LevelCapsule: View {
+    let level: Level
+    let asNumber: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: level.symbol).font(.system(size: 14, weight: .medium)).frame(width: 22)
+            if asNumber { Spacer() }
+            LevelValue(level: level, asNumber: asNumber)
+        }
+        .foregroundStyle(Color.white)
+        .padding(.horizontal, 16)
+        .frame(maxHeight: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(level.title)
+        .accessibilityValue("\(level.percent)%")
+    }
+}
+
 struct LevelValue: View {
     let level: Level
     let asNumber: Bool

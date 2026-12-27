@@ -2,26 +2,89 @@ import XCTest
 @testable import NotchPalCore
 
 final class GeometryTests: XCTestCase {
-    // Default scaled resolutions of the notched MacBooks.
-    let screens: [(name: String, size: CGSize, inset: CGFloat, side: CGFloat)] = [
-        ("Air 13", CGSize(width: 1470, height: 956), 32, 645),
-        ("Air 15", CGSize(width: 1710, height: 1112), 32, 763),
-        ("Pro 14", CGSize(width: 1512, height: 982), 32, 663),
-        ("Pro 16", CGSize(width: 1728, height: 1117), 32, 771),
+    private struct Panel {
+        let name: String
+        /// Width in millimeters, which is what the size of the notch in points depends on.
+        let width: CGFloat
+        let modes: [CGSize]
+    }
+
+    /// Every step from "Larger Text" to "More Space" of the notched MacBooks.
+    private let panels = [
+        Panel(name: "Air 13", width: 290.3, modes: [CGSize(width: 1024, height: 666), CGSize(width: 1280, height: 832),
+                                                    CGSize(width: 1470, height: 956), CGSize(width: 1710, height: 1112)]),
+        Panel(name: "Air 15", width: 326.6, modes: [CGSize(width: 1024, height: 665), CGSize(width: 1440, height: 932),
+                                                    CGSize(width: 1710, height: 1107), CGSize(width: 1920, height: 1243)]),
+        Panel(name: "Pro 14", width: 302.4, modes: [CGSize(width: 1024, height: 665), CGSize(width: 1147, height: 745), CGSize(width: 1352, height: 878),
+                                                    CGSize(width: 1512, height: 982), CGSize(width: 1800, height: 1169)]),
+        Panel(name: "Pro 16", width: 345.6, modes: [CGSize(width: 1168, height: 755), CGSize(width: 1312, height: 848), CGSize(width: 1496, height: 967),
+                                                    CGSize(width: 1728, height: 1117), CGSize(width: 2056, height: 1329)]),
     ]
 
-    func testNotchIsMeasuredFromScreen() throws {
-        for screen in screens {
-            // An external display to the left gives the built-in screen an offset.
-            let frame = CGRect(origin: CGPoint(x: 1920, y: -40), size: screen.size)
-            let geometry = try XCTUnwrap(NotchGeometry(
-                screenFrame: frame, topInset: screen.inset, leftAreaWidth: screen.side, rightAreaWidth: screen.side))
-            XCTAssertEqual(geometry.notch.midX, frame.midX, accuracy: 0.5, screen.name)
-            XCTAssertEqual(geometry.notch.maxY, frame.maxY, screen.name)
-            XCTAssertEqual(geometry.notch.width, screen.size.width - 2 * screen.side, screen.name)
-            let picker = SnapPicker(notchHeight: screen.inset, canRestore: true, showsAll: true)
-            XCTAssertTrue(frame.contains(geometry.contentFrame(size: picker.size)), "picker must fit on \(screen.name)")
+    func testEveryNotchAtEveryScaling() throws {
+        for panel in panels {
+            for mode in panel.modes {
+                let name = "\(panel.name) at \(Int(mode.width))"
+                let points = mode.width / panel.width
+                let inset = (6.4 * points).rounded(), left = ((mode.width - 37 * points) / 2).rounded(.down)
+                // One point more on the right, as macOS reports for a notch of odd width.
+                let right = left + 1
+                // An external display to the left gives the built-in screen an offset.
+                let frame = CGRect(origin: CGPoint(x: 1920, y: -40), size: mode)
+                let geometry = try XCTUnwrap(NotchGeometry(
+                    screenFrame: frame, topInset: inset, leftAreaWidth: left, rightAreaWidth: right, menuBarHeight: inset + 1), name)
+                XCTAssertEqual(geometry.kind, .notch, name)
+                XCTAssertEqual(geometry.notch, CGRect(x: 1920 + left, y: frame.maxY - inset, width: mode.width - left - right, height: inset), name)
+                XCTAssertEqual(geometry.contentTop, frame.maxY, name)
+                let picker = SnapPicker(notchHeight: inset, canRestore: true, showsAll: true)
+                XCTAssertTrue(frame.contains(geometry.contentFrame(size: picker.size)), "picker must fit on \(name)")
+                XCTAssertGreaterThanOrEqual(geometry.windowTrigger.width, 185, name)
+            }
         }
+    }
+
+    /// The MacBook Pro of late 2026 at its default scaling, as measured by others.
+    func testIsland() throws {
+        let frame = CGRect(x: 0, y: 0, width: 1512, height: 993)
+        let geometry = try XCTUnwrap(NotchGeometry(
+            screenFrame: frame, topInset: 40, leftAreaWidth: 726, rightAreaWidth: 727, menuBarHeight: 45))
+        XCTAssertEqual(geometry.kind, .island)
+        XCTAssertEqual(geometry.notch, CGRect(x: 726, y: 953, width: 59, height: 40))
+        XCTAssertEqual(geometry.hole, CGRect(x: 726, y: 953, width: 59, height: 35))
+        let content = geometry.contentFrame(size: CGSize(width: 500, height: 200))
+        XCTAssertEqual(content.maxY, 942, "below the menu bar, where macOS shows nothing of its own")
+        XCTAssertEqual(content.midX, geometry.notch.midX)
+        // From the island down into the content, without a gap.
+        for y in stride(from: 993.0, through: 760, by: -1) {
+            XCTAssertTrue(geometry.contains(CGPoint(x: 755, y: y), content: content), "\(y)")
+        }
+        XCTAssertFalse(geometry.contains(CGPoint(x: 600, y: 980), content: content), "a menu beside it")
+        XCTAssertGreaterThanOrEqual(geometry.windowTrigger.width, 185)
+    }
+
+    func testIslandAtEveryScalingAndWithHiddenMenuBar() throws {
+        for scale in [0.68, 0.76, 0.9, 1, 1.19] {
+            for menuBar in [0, 45 * scale] {
+                let size = CGSize(width: 1512 * scale, height: 993 * scale), side = (size.width - 59 * scale) / 2
+                let geometry = try XCTUnwrap(NotchGeometry(screenFrame: CGRect(origin: .zero, size: size), topInset: 40 * scale,
+                                                           leftAreaWidth: side, rightAreaWidth: side, menuBarHeight: menuBar))
+                XCTAssertEqual(geometry.kind, .island)
+                XCTAssertLessThan(geometry.contentTop, geometry.notch.minY)
+                XCTAssertLessThan(geometry.hole.height, geometry.notch.height)
+                XCTAssertGreaterThan(geometry.hole.height, geometry.notch.height / 2)
+            }
+        }
+    }
+
+    func testImplausibleValues() throws {
+        let frame = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        for (left, right) in [(nil, nil), (0, 0), (-5, 800), (1512, 1512), (100, 100), (CGFloat.nan, 5)] as [(CGFloat?, CGFloat?)] {
+            let geometry = try XCTUnwrap(NotchGeometry(screenFrame: frame, topInset: 32, leftAreaWidth: left, rightAreaWidth: right))
+            XCTAssertEqual(geometry.notch, CGRect(x: 656, y: 950, width: 200, height: 32), "\(String(describing: left))")
+        }
+        XCTAssertNil(NotchGeometry(screenFrame: frame, topInset: 900, leftAreaWidth: 663, rightAreaWidth: 663))
+        XCTAssertNil(NotchGeometry(screenFrame: .zero, topInset: 32, leftAreaWidth: nil, rightAreaWidth: nil))
+        XCTAssertNil(NotchGeometry(screenFrame: frame, topInset: .nan, leftAreaWidth: 663, rightAreaWidth: 663))
     }
 
     func testNoNotch() {

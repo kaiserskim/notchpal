@@ -1,10 +1,18 @@
 import AppKit
+import NotchPalCore
+import Observation
 import SwiftUI
 
+/// A sidebar that reaches up to the title bar and one page per feature, like
+/// System Settings. The split view is AppKit's, which looks right on every
+/// version of macOS.
 @MainActor
 final class SettingsWindow: NSObject, NSWindowDelegate {
     private let settings: Preferences
+    private let navigation = SettingsNavigation()
     private var window: NSWindow?
+    /// Gets the keyboard back when Settings is closed.
+    private var previousApp: NSRunningApplication?
 
     init(settings: Preferences) {
         self.settings = settings
@@ -13,29 +21,72 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     func show() {
         if window == nil {
-            let hosting = NSHostingController(rootView: SettingsView(settings: settings))
-            hosting.sizingOptions = []
-            let window = NSWindow(contentViewController: hosting)
-            window.title = "NotchPal Settings"
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.isReleasedWhenClosed = false
-            window.delegate = self
-            window.contentMinSize = NSSize(width: 640, height: 420)
-            window.setContentSize(NSSize(width: 700, height: 500))
-            window.center()
+            let window = makeWindow()
             self.window = window
+            trackTitle()
         }
+        if let front = NSWorkspace.shared.frontmostApplication, front != .current { previousApp = front }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
 
+    private func makeWindow() -> NSWindow {
+        let sidebarController = NSHostingController(rootView: SettingsSidebar(settings: settings, navigation: navigation))
+        let detailController = NSHostingController(rootView: SettingsDetail(settings: settings, navigation: navigation))
+        sidebarController.sizingOptions = []
+        detailController.sizingOptions = []
+        let sidebar = NSSplitViewItem(sidebarWithViewController: sidebarController)
+        sidebar.minimumThickness = Self.sidebarWidth
+        sidebar.maximumThickness = Self.sidebarWidth
+        sidebar.canCollapse = false
+        let detail = NSSplitViewItem(viewController: detailController)
+        detail.minimumThickness = Self.width - Self.sidebarWidth
+        let split = NSSplitViewController()
+        split.splitViewItems = [sidebar, detail]
+
+        let window = NSWindow(contentViewController: split)
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        // Without a toolbar the sidebar would end below the title bar.
+        window.toolbar = NSToolbar()
+        window.toolbarStyle = .unified
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        // Only the height can be changed, as in System Settings.
+        let available = (NSScreen.main?.visibleFrame.height ?? 800) - 60
+        window.contentMinSize = NSSize(width: Self.width, height: 420)
+        window.contentMaxSize = NSSize(width: Self.width, height: 1200)
+        window.setContentSize(NSSize(width: Self.width, height: min(690, available)))
+        window.center()
+        return window
+    }
+
+    private static let width: CGFloat = 736
+    private static let sidebarWidth: CGFloat = 220
+
+    private func trackTitle() {
+        window?.title = withObservationTracking { navigation.page.title } onChange: { [weak self] in
+            Task { @MainActor in self?.trackTitle() }
+        }
+    }
+
     /// A window that is only hidden would keep checking for the permission.
-    func windowWillClose(_ notification: Notification) { window = nil }
+    func windowWillClose(_ notification: Notification) {
+        window = nil
+        // Otherwise an app without any window would stay the active one.
+        if NSApp.isActive, let previousApp, !previousApp.isTerminated {
+            NSApp.yieldActivation(to: previousApp)
+            previousApp.activate(from: .current)
+        }
+        previousApp = nil
+    }
 }
 
-/// One page per feature, like System Settings.
+@MainActor
+@Observable
+final class SettingsNavigation {
+    var page = SettingsPage.general
+}
+
 enum SettingsPage: CaseIterable, Identifiable {
     case general, music, files, clipboard, notes, windows, levels
 
@@ -64,52 +115,65 @@ enum SettingsPage: CaseIterable, Identifiable {
         case .levels: return [.levels]
         }
     }
+
+    static let groups: [[SettingsPage]] = [[.general], [.music, .files, .clipboard, .notes, .windows], [.levels]]
 }
 
-struct SettingsView: View {
+private struct SettingsSidebar: View {
     let settings: Preferences
-    @State private var page: SettingsPage = .general
-    private let hasNotch = NotchedScreen.find() != nil
+    let navigation: SettingsNavigation
 
     var body: some View {
-        NavigationSplitView {
-            List(SettingsPage.allCases, selection: Binding { page } set: { page = $0 ?? page }) { page in
-                HStack(spacing: 8) {
-                    if let feature = page.features.first {
-                        FeatureIcon(symbol: feature.symbol, color: feature.color, size: 20)
-                    } else {
-                        FeatureIcon(symbol: "gearshape.fill", color: .gray, size: 20)
+        List(selection: Binding { navigation.page } set: { navigation.page = $0 ?? navigation.page }) {
+            ForEach(SettingsPage.groups, id: \.self) { pages in
+                Section {
+                    ForEach(pages) { page in
+                        let isOn = page.features.isEmpty || page.features.contains { settings[keyPath: $0.isOn] }
+                        Label {
+                            Text(page.title)
+                        } icon: {
+                            // Gray while the feature is off.
+                            FeatureIcon(symbol: page.features.first?.symbol ?? "gearshape.fill",
+                                        color: isOn ? page.features.first?.color ?? .gray : Color(nsColor: .tertiaryLabelColor), size: 20)
+                        }
+                        .accessibilityLabel(page.title)
+                        .accessibilityValue(isOn ? "" : "Off")
+                        .tag(page)
                     }
-                    Text(page.title).lineLimit(1)
-                    Spacer(minLength: 0)
-                    if !page.features.isEmpty, !page.features.contains(where: { settings[keyPath: $0.isOn] }) {
-                        Text("Off").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .tag(page)
-            }
-            .navigationSplitViewColumnWidth(210)
-            .toolbar(removing: .sidebarToggle)
-        } detail: {
-            Form {
-                if !hasNotch {
-                    Label("No notch found. NotchPal needs a MacBook with a notch, with the lid open.",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                }
-                switch page {
-                case .general: GeneralPage(settings: settings)
-                case .music: MusicPage(settings: settings)
-                case .files: FilesPage(settings: settings)
-                case .clipboard: ClipboardPage(settings: settings)
-                case .notes: NotesPage(settings: settings)
-                case .windows: WindowsPage(settings: settings)
-                case .levels: LevelsPage(settings: settings)
                 }
             }
-            .formStyle(.grouped)
-            .navigationTitle(page.title)
         }
+        .listStyle(.sidebar)
+    }
+}
+
+private struct SettingsDetail: View {
+    let settings: Preferences
+    let navigation: SettingsNavigation
+    private let notch = NotchedScreen.find()?.geometry
+
+    var body: some View {
+        Form {
+            if notch == nil {
+                Label("No notch found. NotchPal needs a MacBook with a notch, with the lid open.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            }
+            let isIsland = notch?.kind == .island
+            Section { SettingsPreview(page: navigation.page, settings: settings, isIsland: isIsland) }
+            switch navigation.page {
+            case .general: GeneralPage(settings: settings)
+            case .music: MusicPage(settings: settings, isIsland: isIsland)
+            case .files: FilesPage(settings: settings)
+            case .clipboard: ClipboardPage(settings: settings)
+            case .notes: NotesPage(settings: settings)
+            case .windows: WindowsPage(settings: settings)
+            case .levels: LevelsPage(settings: settings)
+            }
+        }
+        .formStyle(.grouped)
+        // Starts at the top again on every page.
+        .id(navigation.page)
     }
 }
 
@@ -124,7 +188,7 @@ struct FeatureIcon: View {
             .font(.system(size: size * 0.52, weight: .medium))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(color.gradient, in: RoundedRectangle(cornerRadius: size * 0.24))
+            .background(color.gradient, in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
     }
 }
 
@@ -139,14 +203,22 @@ struct FeatureToggle: View {
     }
 
     var body: some View {
-        Toggle(isOn: Binding { settings[keyPath: feature.isOn] } set: { settings[keyPath: feature.isOn] = $0 }) {
-            HStack(spacing: 10) {
-                FeatureIcon(symbol: feature.symbol, color: feature.color, size: 26)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(feature.title)
-                    Text(feature.detail).font(.caption).foregroundStyle(.secondary)
+        // Built by hand to have the switch in the middle, whatever the version of macOS.
+        LabeledContent {
+            Toggle(feature.title, isOn: Binding { settings[keyPath: feature.isOn] } set: { isOn in
+                withAnimation(.easeInOut(duration: 0.2)) { settings[keyPath: feature.isOn] = isOn }
+            })
+            .labelsHidden()
+            .toggleStyle(.switch)
+        } label: {
+            HStack(spacing: 11) {
+                FeatureIcon(symbol: feature.symbol, color: feature.color, size: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(feature.title).font(.system(size: 13, weight: .semibold))
+                    Text(feature.detail).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }
+            .padding(.vertical, 2)
         }
     }
 }

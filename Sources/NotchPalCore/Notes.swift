@@ -30,8 +30,8 @@ public struct PrivateFile<Value: Codable & Sendable>: Sendable {
     /// Nil if there is nothing yet. A file that cannot be read is put aside
     /// rather than overwritten by the next save.
     public func load() -> Value? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        if let value = try? JSONDecoder().decode(Value.self, from: data) { return value }
+        if let data = try? Data(contentsOf: url), let value = try? JSONDecoder().decode(Value.self, from: data) { return value }
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let name = url.deletingPathExtension().lastPathComponent + " (damaged)"
         let aside = FileNaming.available(name: name, fileExtension: url.pathExtension, in: url.deletingLastPathComponent())
         try? FileManager.default.moveItem(at: url, to: aside)

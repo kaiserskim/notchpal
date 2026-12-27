@@ -35,9 +35,9 @@ check("pages are in the order of the shelf", pages("Merged.pdf") == ["Chapter 10
 check("a single PDF offers no merging", element("Merge") == nil)
 
 // 3. Copy text from an image
-clickElement("Clear"); pause(0.4)
-if element("Paste") == nil { leave(); openNotch() }
 copyFiles(["sign.png"]); leave(); openNotch(); clickElement("Paste"); pause(0.8)
+check("PDFs and an image offer neither", element("Merge") == nil && element("Copy Text") == nil)
+clickElement("sign.png"); pause(0.4)
 check("images offer their text", element("Copy Text") != nil && element("Merge") == nil); shot("33-image")
 clickElement("Copy Text")
 check("text of the image is on the clipboard", eventually { clipboard.string(forType: .string) == "Meeting moved to Friday\nRoom 204, second floor" }, "\(clipboard.string(forType: .string) ?? "-")")
@@ -71,7 +71,6 @@ leave()
 // 5. Notes, while TextEdit has the keyboard
 openTextEdit(); placeTextEdit(CGRect(x: 60, y: 420, width: 500, height: 300))
 click(CGPoint(x: 300, y: 600)); key(125, .maskCommand)
-func textEditText() -> String { shell("/usr/bin/osascript", ["-e", "tell application \"TextEdit\" to get text of document 1"]) }
 func savedNotes() -> String { (try? String(contentsOf: support.appendingPathComponent("notes.json"), encoding: .utf8)) ?? "" }
 openNotch(); selectTab("Notes"); pause(0.4); shot("38-notes-empty")
 clickElement("New Note"); pause(0.6)
@@ -113,7 +112,7 @@ openNotch(); clickElement("Arrange TextEdit"); pause(1.5); shot("44-arranged", f
 check("window is back in place", close(textEdit(), place), "\(textEdit())")
 clickElement("Undo"); pause(1.5)
 check("arranging can be undone", close(textEdit(), other), "\(textEdit())")
-script("tell application \"TextEdit\" to quit saving no"); pause(1.5)
+quitTextEdit()
 leave(); openNotch(); clickElement("Arrange TextEdit")
 check("closed apps are opened and arranged", eventually { close(textEdit(), place) }, "\(textEdit())"); pause(1)
 if !isExpanded() { openNotch() }
@@ -152,7 +151,7 @@ let pid = running().first.map { "\($0.processIdentifier)" } ?? "0"
 let sockets = shell("/usr/sbin/lsof", ["-nP", "-a", "-i", "-p", pid])
 check("no network connections", sockets.isEmpty, sockets)
 print("memory: \(shell("/bin/ps", ["-o", "rss=", "-p", pid])) KB")
-relaunch(); openNotch(); selectTab("Notes"); pause(0.5); shot("53-after-restart")
+quit(); launch(); openNotch(); selectTab("Notes"); pause(0.5); shot("53-after-restart")
 check("notes survive a restart", element("Groceries", role: "AXButton") != nil)
 selectTab("Clipboard")
 check("clipboard history does not", element("What you copy next shows up here") != nil)

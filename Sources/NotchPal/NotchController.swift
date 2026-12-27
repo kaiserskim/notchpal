@@ -5,23 +5,26 @@ import SwiftUI
 
 @MainActor
 enum NotchedScreen {
-    /// Lets the app be developed and tested on a Mac without a notch.
-    static let simulatesNotch = ProcessInfo.processInfo.environment["NOTCHPAL_SIMULATE_NOTCH"] == "1"
+    /// Lets the app be developed and tested on a Mac without a notch: "1", or
+    /// width x height x menu bar like "220x38" or "59x40x45".
+    private static let simulated = ProcessInfo.processInfo.environment["NOTCHPAL_SIMULATE_NOTCH"]
+    static let simulatesNotch = simulated != nil
 
     static func find() -> (screen: NSScreen, geometry: NotchGeometry)? {
         for screen in NSScreen.screens {
             if let geometry = NotchGeometry(
                 screenFrame: screen.frame, topInset: screen.safeAreaInsets.top,
                 leftAreaWidth: screen.auxiliaryTopLeftArea?.width,
-                rightAreaWidth: screen.auxiliaryTopRightArea?.width) {
+                rightAreaWidth: screen.auxiliaryTopRightArea?.width,
+                menuBarHeight: screen.frame.maxY - screen.visibleFrame.maxY) {
                 return (screen, geometry)
             }
         }
-        if simulatesNotch, let screen = NSScreen.screens.first,
-           let geometry = NotchGeometry(screenFrame: screen.frame, topInset: 32, leftAreaWidth: nil, rightAreaWidth: nil) {
-            return (screen, geometry)
-        }
-        return nil
+        guard let simulated, let screen = NSScreen.screens.first else { return nil }
+        let sizes = simulated.split(separator: "x").compactMap { Double($0) }
+        let side = sizes.count > 1 ? (screen.frame.width - sizes[0]) / 2 : nil
+        return NotchGeometry(screenFrame: screen.frame, topInset: sizes.count > 1 ? sizes[1] : 32, leftAreaWidth: side,
+                             rightAreaWidth: side, menuBarHeight: sizes.count > 2 ? sizes[2] : 0).map { (screen, $0) }
     }
 }
 
@@ -68,6 +71,7 @@ final class NotchController {
     private let windows = WindowMover()
     private var geometry: NotchGeometry?
     private var screen: NSScreen?
+    private var screenCheck: Task<Void, Never>?
 
     private var monitors: [Any] = []
     private var pollTimer: Timer?
@@ -85,6 +89,11 @@ final class NotchController {
     private var wasPressed = false
     private var outsideSince: Date?
     private var isTrackingMenu = false
+    /// After a click on an island, which macOS answers.
+    private var waitsForPointerToLeave = false
+
+    /// What a real camera would hide, when there is none.
+    private var fakeCamera: NSPanel?
 
     var hasNotch: Bool { geometry != nil }
 
@@ -118,7 +127,8 @@ final class NotchController {
         container.addSubview(hosting)
         panel.contentView = container
 
-        observe(NSApplication.didChangeScreenParametersNotification) { $0.updateScreen() }
+        observe(NSApplication.didChangeScreenParametersNotification) { $0.screenChanged() }
+        observe(NSWorkspace.screensDidWakeNotification, in: NSWorkspace.shared.notificationCenter) { $0.screenChanged() }
         observe(NSApplication.didBecomeActiveNotification) { $0.watchPointerWhileActive() }
         observe(NSApplication.didResignActiveNotification) { $0.stopWatchingPointer() }
         observe(NSMenu.didBeginTrackingNotification) { $0.isTrackingMenu = true }
@@ -135,8 +145,9 @@ final class NotchController {
         }
     }
 
-    private func observe(_ name: Notification.Name, _ action: @escaping @MainActor @Sendable (NotchController) -> Void) {
-        _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+    private func observe(_ name: Notification.Name, in center: NotificationCenter = .default,
+                         _ action: @escaping @MainActor @Sendable (NotchController) -> Void) {
+        _ = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 if let self { action(self) }
             }
@@ -145,27 +156,72 @@ final class NotchController {
 
     // MARK: Screen
 
-    private func updateScreen() {
-        geometry = nil
-        screen = nil
-        if let found = NotchedScreen.find() {
-            geometry = found.geometry
-            screen = found.screen
+    private func screenChanged() {
+        updateScreen()
+        screenCheck?.cancel()
+        // While displays are being rearranged or the lid opens, macOS can report
+        // values that are not final yet.
+        screenCheck = Task { [weak self] in
+            for delay in [1, 3] {
+                try? await Task.sleep(for: .seconds(delay))
+                if Task.isCancelled { return }
+                self?.updateScreen()
+            }
         }
-        close()
+    }
+
+    private func updateScreen() {
+        let found = NotchedScreen.find()
+        screen = found?.screen
+        if geometry != found?.geometry {
+            geometry = found?.geometry
+            close()
+        }
         guard let geometry else {
             // Lid closed, or a Mac without a notch.
             panel.orderOut(nil)
             return
         }
+        model.kind = geometry.kind
         model.notchSize = geometry.notch.size
-        model.picker = SnapPicker(notchHeight: geometry.notch.height, canRestore: true)
         // The panel always has room for the largest state; SwiftUI animates inside it.
-        let picker = SnapPicker(notchHeight: geometry.notch.height, canRestore: true, showsAll: true).size
+        let picker = picker(canRestore: true, showsAll: true).size
         let size = CGSize(width: max(picker.width, model.openWidth) + 80,
-                          height: max(picker.height, geometry.notch.height + NotchModel.bodyHeight + NotchModel.noteHeight) + 50)
-        panel.setFrame(geometry.contentFrame(size: size), display: true)
+                          height: max(picker.height, model.headerHeight + NotchModel.bodyHeight + NotchModel.noteHeight) + 50)
+        let frame = geometry.contentFrame(size: size)
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
         panel.orderFrontRegardless()
+        if NotchedScreen.simulatesNotch { showFakeCamera(geometry) }
+    }
+
+    private func picker(canRestore: Bool, showsAll: Bool) -> SnapPicker {
+        SnapPicker(notchHeight: geometry?.kind == .notch ? model.notchSize.height : 0, canRestore: canRestore, showsAll: showsAll)
+    }
+
+    private func showFakeCamera(_ geometry: NotchGeometry) {
+        let camera = fakeCamera ?? NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        fakeCamera = camera
+        camera.isOpaque = false
+        camera.backgroundColor = .clear
+        camera.hasShadow = false
+        camera.ignoresMouseEvents = true
+        camera.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
+        camera.collectionBehavior = panel.collectionBehavior
+        let shape = CAShapeLayer(), hole = geometry.hole, scale = geometry.notch.height / 32
+        let bounds = CGRect(origin: .zero, size: hole.size)
+        if geometry.kind == .island {
+            shape.path = CGPath(roundedRect: bounds, cornerWidth: bounds.height / 2, cornerHeight: bounds.height / 2, transform: nil)
+        } else {
+            // Taller than the window, which cuts off the upper corners.
+            shape.path = CGPath(roundedRect: CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height + 40),
+                                cornerWidth: 11.2 * scale, cornerHeight: 11.2 * scale, transform: nil)
+        }
+        let view = NSView(frame: bounds)
+        view.wantsLayer = true
+        view.layer?.addSublayer(shape)
+        camera.contentView = view
+        camera.setFrame(hole, display: true)
+        camera.orderFrontRegardless()
     }
 
     /// Keeps the notch in step with what there is to show.
@@ -188,7 +244,9 @@ final class NotchController {
         let tabs = settings.tabs
         let tab = tabs.contains(settings.selectedTab) ? settings.selectedTab : tabs.first ?? settings.selectedTab
         return Content(
-            wings: settings.showMusic && settings.showMusicInNotch && features.media.nowPlaying?.isPlaying == true,
+            // macOS shows what is playing in an island itself.
+            wings: geometry?.kind == .notch && settings.showMusic && settings.showMusicInNotch
+                && features.media.nowPlaying?.isPlaying == true,
             tabs: tabs, tab: tab, level: features.levels.level, note: features.status.isShown(on: tab),
             isRenaming: features.arrangements.renaming != nil)
     }
@@ -269,7 +327,10 @@ final class NotchController {
             dragPasteboardCount = NSPasteboard(name: .drag).changeCount
             // Before the drag moves it, because this is the frame to go back to.
             draggedWindow = settings.windowSnapping ? windows.window(at: location) : nil
-            if model.mode == .closed, !model.tabs.isEmpty, NotchGeometry.hitArea(contentFrame()).contains(location) { open(byDrag: false) }
+            if isOnClosedNotch(location) {
+                // A click on an island opens something of macOS. Pointing at it is ours.
+                if geometry?.kind == .notch || !settings.openOnHover { open(byDrag: false) } else { waitsForPointerToLeave = true }
+            }
         case .leftMouseDragged:
             pointerDragged(location)
         case .leftMouseUp:
@@ -280,23 +341,28 @@ final class NotchController {
         }
     }
 
+    /// With wings these count too, except beside an island, where nothing is ours.
+    private func isOnClosedNotch(_ location: CGPoint) -> Bool {
+        guard let geometry, model.mode == .closed, !model.tabs.isEmpty else { return false }
+        let wings = model.wingWidth
+        return NotchGeometry.hitArea(geometry.notch, side: wings).contains(location)
+    }
+
     private func pointerMoved(_ location: CGPoint) {
-        guard geometry != nil, model.mode == .closed, settings.openOnHover, !model.tabs.isEmpty else { return }
-        guard NotchGeometry.hitArea(contentFrame()).contains(location) else {
+        guard model.mode == .closed, settings.openOnHover else { return }
+        guard isOnClosedNotch(location) else {
             hoverTask?.cancel()
             hoverTask = nil
+            waitsForPointerToLeave = false
             return
         }
-        guard hoverTask == nil else { return }
+        guard hoverTask == nil, !waitsForPointerToLeave else { return }
         // A short delay so that crossing the menu bar does not open the notch.
         hoverTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(self?.settings.hoverDelay ?? 0))
             guard !Task.isCancelled, let self else { return }
             self.hoverTask = nil
-            if self.model.mode == .closed,
-               NotchGeometry.hitArea(self.contentFrame()).contains(NSEvent.mouseLocation) {
-                self.open(byDrag: false)
-            }
+            if !self.waitsForPointerToLeave, self.isOnClosedNotch(NSEvent.mouseLocation) { self.open(byDrag: false) }
         }
     }
 
@@ -314,8 +380,7 @@ final class NotchController {
             if settings.showFiles, DropContainerView.canAccept(pasteboard) { open(byDrag: true) }
         } else if geometry.windowTrigger.contains(location), let window = draggedWindow, let now = windows.currentInfo(of: window),
                   WindowMotion.classify(from: window.frame, to: now.frame) == .moved {
-            model.picker = SnapPicker(notchHeight: geometry.notch.height, canRestore: windows.canRestore(window),
-                                      showsAll: settings.showAllLayouts)
+            model.picker = picker(canRestore: windows.canRestore(window), showsAll: settings.showAllLayouts)
             model.canMoveWindows = WindowMover.isTrusted
             setMode(.windows)
             updateHoveredLayout(location)
@@ -326,7 +391,7 @@ final class NotchController {
 
     private func updateHoveredLayout(_ location: CGPoint) {
         let frame = contentFrame(.windows)
-        guard NotchGeometry.hitArea(frame, side: 30, below: 30).contains(location) else {
+        guard let geometry, geometry.contains(location, content: frame, side: 30, below: 30) else {
             preview.hide()
             setMode(.closed)
             return
@@ -372,6 +437,9 @@ final class NotchController {
     private func open(byDrag: Bool) {
         hoverTask?.cancel()
         hoverTask = nil
+        // Costs nothing, and makes sure that it opens in the right place.
+        updateScreen()
+        guard geometry != nil else { return }
         openedByDrag = byDrag
         if byDrag { settings.selectedTab = .files } else if let tab = settings.openingTab { settings.selectedTab = tab }
         pressBeganInside = false
@@ -414,13 +482,17 @@ final class NotchController {
     }
 
     private func poll() {
-        guard model.mode == .open else { return }
-        let location = NSEvent.mouseLocation
-        let inside = NotchGeometry.hitArea(contentFrame(), side: openedByDrag ? 24 : 6, below: openedByDrag ? 24 : 6)
-            .contains(location)
+        guard model.mode == .open, let geometry else { return }
+        let location = NSEvent.mouseLocation, margin: CGFloat = openedByDrag ? 24 : 6
+        let inside = geometry.contains(location, content: contentFrame(), side: margin, below: margin)
         let pressed = NSEvent.pressedMouseButtons != 0
         if pressed && !wasPressed {
             pressBeganInside = inside
+            if geometry.kind == .island, NotchGeometry.hitArea(geometry.notch).contains(location) {
+                // Makes room for what macOS opens there.
+                waitsForPointerToLeave = true
+                return close()
+            }
             // While typing the pointer may be anywhere, until it is used elsewhere.
             if isTyping && !inside && !isTrackingMenu { return close() }
         }

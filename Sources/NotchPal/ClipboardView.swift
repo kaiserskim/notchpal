@@ -12,7 +12,7 @@ struct ClipboardView: View {
         } else {
             VStack(spacing: 8) {
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 1) {
+                    LazyVStack(spacing: 0) {
                         ForEach(clipboard.history.entries) { ClipboardRow(entry: $0, clipboard: clipboard) }
                     }
                     .padding(4)
@@ -46,7 +46,7 @@ private struct ClipboardRow: View {
                 if case .image = entry.content {
                     if let thumbnail {
                         Image(nsImage: thumbnail).resizable().aspectRatio(contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: 3)).frame(maxWidth: 60, maxHeight: 20)
+                            .clipShape(RoundedRectangle(cornerRadius: 3)).frame(maxWidth: 60, maxHeight: 18)
                     }
                     Text(entry.title).foregroundStyle(.secondary)
                 } else {
@@ -61,10 +61,11 @@ private struct ClipboardRow: View {
             .lineLimit(1)
             .padding(.leading, 8)
             .padding(.trailing, 30)
-            .frame(height: 26)
+            // Four of them fit without cutting one off.
+            .frame(height: 23)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(HoverButtonStyle(shape: RoundedRectangle(cornerRadius: 8), idleOpacity: 0))
+        .buttonStyle(HoverButtonStyle(shape: RoundedRectangle(cornerRadius: 7), idleOpacity: 0))
         .accessibilityLabel(entry.title)
         .overlay(alignment: .trailing) {
             if isHovered { RemoveButton(name: entry.title) { clipboard.remove(entry) }.padding(.trailing, 6) }

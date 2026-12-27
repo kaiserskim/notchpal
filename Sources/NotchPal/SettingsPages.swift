@@ -29,7 +29,7 @@ struct GeneralPage: View {
         } header: {
             Text("Tabs")
         } footer: {
-            Text("Drag to change the order.").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            Footnote("Drag to change the order.")
         }
         Section("NotchPal") {
             Toggle(isOn: $settings.showMenuBarIcon) {
@@ -99,13 +99,16 @@ private struct TabList: View {
 
 struct MusicPage: View {
     @Bindable var settings: Preferences
+    let isIsland: Bool
 
     var body: some View {
         Section { FeatureToggle(.music, settings) }
         if settings.showMusic {
             Section {
-                Toggle("Show the album cover beside the notch", isOn: $settings.showMusicInNotch)
+                if !isIsland { Toggle("Show the album cover beside the notch", isOn: $settings.showMusicInNotch) }
                 Toggle("Tint the notch with the colors of the album", isOn: $settings.tintWithArtwork)
+            } footer: {
+                if isIsland { Footnote("On this Mac, macOS shows what is playing in the Dynamic Island itself.") }
             }
         }
     }
@@ -153,8 +156,7 @@ struct ClipboardPage: View {
         Section {
             FeatureToggle(.clipboard, settings)
         } footer: {
-            Text("Kept in memory only and gone when NotchPal quits. Passwords and anything else apps mark as private are skipped.")
-                .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            Footnote("Kept in memory only and gone when NotchPal quits. Passwords and anything else apps mark as private are skipped.")
         }
         if settings.showClipboard {
             Section {
@@ -187,8 +189,7 @@ struct ClipboardPage: View {
             } header: {
                 Text("Never remember what is copied in")
             } footer: {
-                Text("Password managers are always left out.").font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Footnote("Password managers are always left out.")
             }
         }
     }
@@ -213,8 +214,7 @@ struct NotesPage: View {
         Section {
             FeatureToggle(.notes, settings)
         } footer: {
-            Text("Notes stay on this Mac, in a file only you can read.")
-                .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            Footnote("Notes stay on this Mac, in a file only you can read.")
         }
         if settings.showNotes {
             Section {
@@ -269,9 +269,21 @@ struct LevelsPage: View {
                     Text("Bar").tag(false)
                     Text("Number").tag(true)
                 }
+                .pickerStyle(.segmented)
                 SliderRow("Show it for", value: $settings.levelSeconds, in: 1...4, step: 0.5) { String(format: "%.1f s", $0) }
             }
         }
+    }
+}
+
+/// Explains the section above it.
+private struct Footnote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(.system(size: 11)).foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

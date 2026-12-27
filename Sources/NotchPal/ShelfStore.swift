@@ -55,6 +55,9 @@ final class ShelfStore {
             guard known.insert(url.path).inserted else { continue }
             items.append(ShelfItem(id: UUID(), url: url, bookmark: try? url.bookmarkData()))
         }
+        // The buttons are about to be used for what is new, not for something
+        // selected earlier.
+        selection = []
         save()
     }
 

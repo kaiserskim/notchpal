@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 [ "${CI:-}" = true ] || { echo "Only for throwaway CI machines, see the comment in this file." >&2; exit 1; }
 
-SUITE="${1:?basics, features or settings}"
+SUITE="${1:?basics, features, settings or models}"
 WORK="$HOME/uitest"
 SHOTS="$PWD/build/screenshots"
 mkdir -p "$WORK/files" "$WORK/dest" "$SHOTS" "$WORK/FakePlayer.app/Contents/MacOS"

@@ -68,17 +68,18 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     }()
 
     private static let outline: NSBezierPath = {
-        let (left, right, top, bottom) = (1.65, 16.35, 1.65, 12.35), radius = 2.6
-        let (notchLeft, notchRight, notchBottom, notchRadius) = (6.1, 11.9, 4.4, 1.2)
+        let (left, right, top, bottom, radius) = (1.65, 16.35, 1.65, 12.35, 2.8)
+        let (notchLeft, notchRight, notchBottom) = (5.6, 12.4, 4.0)
+        let corners: [(x: Double, y: Double, radius: Double)] = [
+            (notchLeft, top, 0.6), (notchLeft, notchBottom, 1.1), (notchRight, notchBottom, 1.1), (notchRight, top, 0.6),
+            (right, top, radius), (right, bottom, radius), (left, bottom, radius), (left, top, radius),
+        ]
         let path = NSBezierPath()
-        path.move(to: NSPoint(x: notchLeft, y: top))
-        path.appendArc(from: NSPoint(x: notchLeft, y: notchBottom), to: NSPoint(x: notchRight, y: notchBottom), radius: notchRadius)
-        path.appendArc(from: NSPoint(x: notchRight, y: notchBottom), to: NSPoint(x: notchRight, y: top), radius: notchRadius)
-        path.line(to: NSPoint(x: notchRight, y: top))
-        path.appendArc(from: NSPoint(x: right, y: top), to: NSPoint(x: right, y: bottom), radius: radius)
-        path.appendArc(from: NSPoint(x: right, y: bottom), to: NSPoint(x: left, y: bottom), radius: radius)
-        path.appendArc(from: NSPoint(x: left, y: bottom), to: NSPoint(x: left, y: top), radius: radius)
-        path.appendArc(from: NSPoint(x: left, y: top), to: NSPoint(x: notchLeft, y: top), radius: radius)
+        path.move(to: NSPoint(x: 5, y: top))
+        for (index, corner) in corners.enumerated() {
+            let next = index + 1 < corners.count ? NSPoint(x: corners[index + 1].x, y: corners[index + 1].y) : NSPoint(x: 5, y: top)
+            path.appendArc(from: NSPoint(x: corner.x, y: corner.y), to: next, radius: corner.radius)
+        }
         path.close()
         path.lineWidth = 1.3
         path.lineJoinStyle = .round

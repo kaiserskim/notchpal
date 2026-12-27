@@ -51,6 +51,7 @@ final class ArrangementStore {
 
     func apply(_ arrangement: WindowArrangement) {
         guard isTrusted else { return WindowMover.requestAccess() }
+        guard !status.work.contains(where: { $0.tab == .windows }) else { return }
         let before = WindowArrangement(name: "", windows: WindowMover.currentWindows().map(\.window))
         Task {
             let result = await status.perform("Arranging windows…", on: .windows) {

@@ -132,8 +132,7 @@ private struct NoteEditor: NSViewRepresentable {
         }
         if coordinator.focusRequests != focusRequests {
             coordinator.focusRequests = focusRequests
-            // The view is not in the window yet when it has just been made.
-            DispatchQueue.main.async { view.takeKeyboard() }
+            view.takeKeyboard()
         }
     }
 
@@ -162,10 +161,25 @@ private struct NoteEditor: NSViewRepresentable {
 
 private final class NoteTextView: NSTextView {
     var onEscape: () -> Void = {}
+    private var wantsKeyboard = false
 
+    /// Waits for the window if the view has only just been made. How long that
+    /// takes depends on the version of macOS.
     func takeKeyboard() {
-        window?.makeKey()
-        window?.makeFirstResponder(self)
+        wantsKeyboard = true
+        if window != nil { DispatchQueue.main.async { [weak self] in self?.takeKeyboardNow() } }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if wantsKeyboard, window != nil { DispatchQueue.main.async { [weak self] in self?.takeKeyboardNow() } }
+    }
+
+    private func takeKeyboardNow() {
+        guard wantsKeyboard, let window else { return }
+        wantsKeyboard = false
+        window.makeKey()
+        window.makeFirstResponder(self)
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

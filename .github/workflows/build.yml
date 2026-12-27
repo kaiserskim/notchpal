@@ -14,8 +14,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Takes a minute on a cheap machine. The Macs only start if it passes.
+  core:
+    name: Test the logic
+    runs-on: ubuntu-latest
+    container: swift@sha256:2f011429ef0f255f22fab7f0860c613a669b7d770ac69d2477c8d76df724288e # 6.1-noble
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - run: swift test
+
   build:
     name: Test and build
+    needs: core
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -39,9 +52,12 @@ jobs:
           path: build/NotchPal.zip
           if-no-files-found: error
 
-  # Looks for memory errors and data races while the tests run.
+  # Looks for memory errors and data races while the tests run. A merged pull
+  # request has been through it already.
   sanitize:
     name: Test with ${{ matrix.sanitizer }} sanitizer
+    needs: core
+    if: github.ref != 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:

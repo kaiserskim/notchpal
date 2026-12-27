@@ -180,20 +180,33 @@ func setting(_ label: String, inSidebar: Bool = false) -> CGPoint? {
         guard [kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute].contains(where: { attribute(e, $0) as? String == label }),
               attribute(e, kAXPositionAttribute) != nil, attribute(e, kAXSizeAttribute) != nil else { return false }
         let p = center(e)
-        return p.x > f.minX && p.x < f.maxX && (p.x < f.minX + 215) == inSidebar
+        // The title of the window has the same text as some rows.
+        return p.x > f.minX && p.x < f.maxX && (p.x < f.minX + 220) == inSidebar && !(p.y > f.minY && p.y < f.minY + 52)
     }.map(center)
 }
+/// Controls of a window in the background only react to the second click.
+func activateSettings() {
+    guard let f = settingsFrame(), !frontApp().contains("app.notchpal.NotchPal") else { return }
+    click(CGPoint(x: f.maxX - 60, y: f.minY + 14)); pause(0.3)
+}
 func openPage(_ title: String) {
+    activateSettings()
     guard let p = setting(title, inSidebar: true) else { return check("find settings page \(title)", false) }
     click(p); pause(0.6)
 }
 /// Where a row is, scrolling to it if needed.
 func row(_ label: String) -> CGPoint? {
+    activateSettings()
     guard let f = settingsFrame() else { return nil }
-    for direction in [Int32(0), -4, 4] {
-        for _ in 0..<(direction == 0 ? 1 : 12) {
-            if let p = setting(label), p.y > f.minY + 60, p.y < f.maxY - 24 { return p }
-            if direction == 0 { break }
+    func visible() -> CGPoint? { setting(label).flatMap { $0.y > f.minY + 60 && $0.y < f.maxY - 24 ? $0 : nil } }
+    // What Accessibility knows about a new page can take a moment.
+    for _ in 0..<4 {
+        if let p = visible() { return p }
+        pause(0.3)
+    }
+    for direction in [Int32(-4), 4] {
+        for _ in 0..<10 {
+            if let p = visible() { return p }
             move(CGPoint(x: f.maxX - 140, y: f.midY))
             CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: direction, wheel2: 0, wheel3: 0)!.post(tap: .cghidEventTap)
             pause(0.25)
@@ -242,7 +255,11 @@ func shelfCount() -> Int {
     return ((try? JSONSerialization.jsonObject(with: Data(contentsOf: url))) as? [Any])?.count ?? 0
 }
 
-let notchHeight: CGFloat = 32
+var notchHeight: CGFloat = 32
+/// Where the content starts: at the top, or below an island.
+var contentTop: CGFloat = 0
+/// Any shape of notch, unlike isExpanded().
+func isOpen() -> Bool { element("Settings", role: "AXButton") != nil }
 func openNotch() { move(CGPoint(x: midX, y: 60)); move(CGPoint(x: midX, y: 0)); pause(0.7); move(CGPoint(x: midX, y: 45)) }
 
 let visible = { () -> CGRect in
@@ -253,6 +270,10 @@ let visible = { () -> CGRect in
 // Window layouts
 func textEdit() -> CGRect { windows("TextEdit").first { $0.layer == 0 }?.frame ?? .zero }
 func openTextEdit() { shell("/usr/bin/open", ["-a", "TextEdit", work.appendingPathComponent("window.txt").path]); _ = eventually { textEdit() != .zero }; pause(1.5) }
+func quitTextEdit() {
+    // No questions about unsaved changes.
+    NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?.forceTerminate(); pause(1.5)
+}
 func placeTextEdit(_ frame: CGRect) {
     guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first,
           let window = (attribute(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute) as? [AXUIElement])?.first else { return }
@@ -265,7 +286,7 @@ func grab() { let f = textEdit(); press(CGPoint(x: f.minX + 110, y: f.minY + 12)
 let pickerWidth = { (tiles: CGFloat) in 48 + tiles * 94 - 10 }
 /// Point in tile `index` at a fraction of its size.
 func tile(_ index: Int, _ fx: CGFloat, _ fy: CGFloat, tiles: CGFloat) -> CGPoint {
-    CGPoint(x: midX - pickerWidth(tiles) / 2 + 24 + CGFloat(index) * 94 + 84 * fx, y: notchHeight + 12 + 56 * fy)
+    CGPoint(x: midX - pickerWidth(tiles) / 2 + 24 + CGFloat(index) * 94 + 84 * fx, y: contentTop + notchHeight + 12 + 56 * fy)
 }
 func snap(to p: CGPoint, name: String? = nil) {
     grab(); drag(CGPoint(x: midX, y: 60)); drag(CGPoint(x: midX, y: 14)); pause(0.5)
@@ -281,13 +302,17 @@ func rightClick(_ p: CGPoint) {
     post(.rightMouseDown, p, button: .right); pause(0.05); post(.rightMouseUp, p, button: .right); pause(0.6)
 }
 func leave() { move(away); pause(0.9) }
+/// Through Accessibility, because asking TextEdit itself needs a permission.
+func textEditText() -> String {
+    guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first,
+          let area = find(AXUIElementCreateApplication(app.processIdentifier), { attribute($0, kAXRoleAttribute) as? String == "AXTextArea" }) else { return "" }
+    return attribute(area, kAXValueAttribute) as? String ?? ""
+}
 func frontApp() -> String { shell("/usr/bin/lsappinfo", ["info", "-only", "bundleid", shell("/usr/bin/lsappinfo", ["front"])]) }
 func volume() -> Int { Int(shell("/usr/bin/osascript", ["-e", "output volume of (get volume settings)"])) ?? -1 }
 func isMuted() -> Bool { shell("/usr/bin/osascript", ["-e", "output muted of (get volume settings)"]) == "true" }
-func relaunch() {
-    running().first?.terminate(); _ = eventually { running().isEmpty }
-    shell("/usr/bin/open", ["--env", "NOTCHPAL_SIMULATE_NOTCH=1", "build/NotchPal.app"]); pause(3)
-}
+func quit() { running().first?.terminate(); _ = eventually { running().isEmpty } }
+func launch(notch: String = "1") { shell("/usr/bin/open", ["--env", "NOTCHPAL_SIMULATE_NOTCH=\(notch)", "build/NotchPal.app"]); pause(3) }
 
 /// Average over a few seconds, all of NotchPal's processes.
 func cpu() -> Double {
@@ -304,6 +329,8 @@ func cpu() -> Double {
 
 /// Prints what this runs on, and picks a colorful desktop, to see the glass.
 func prepare() {
+    // Every line right away, so that the log shows how long things take.
+    setvbuf(stdout, nil, _IOLBF, 0)
     print("screen \(screen), \(ProcessInfo.processInfo.operatingSystemVersionString)")
     print("visible \(visible)")
     let desktops = ["/System/Library/CoreServices/DefaultDesktop.heic", "/System/Library/Desktop Pictures/Sequoia Sunrise.heic"]

@@ -43,6 +43,7 @@ final class NotchModel {
     }
 
     var mode: Mode = .closed
+    var kind = NotchGeometry.Kind.notch
     var notchSize = CGSize(width: 200, height: 32)
     /// A file is being dragged over the notch.
     var isDropTarget = false
@@ -63,17 +64,33 @@ final class NotchModel {
     static let noteHeight: CGFloat = 36
     /// Room on each side of the notch, enough for all tabs.
     static let sideWidth: CGFloat = 156
+    private static let levelWidth: CGFloat = 88
 
-    /// How far the closed notch reaches out on each side.
-    var wingWidth: CGFloat { level != nil ? 88 : showsWings ? notchSize.height + 6 : 0 }
+    /// How far the closed notch reaches out on each side. Nothing does beside an
+    /// island, because macOS shows its own things there.
+    var wingWidth: CGFloat {
+        guard kind == .notch else { return 0 }
+        return level != nil ? Self.levelWidth : showsWings ? notchSize.height + 6 : 0
+    }
 
-    /// The same for every tab, so that nothing moves when switching.
-    var openWidth: CGFloat { notchSize.width + 2 * Self.sideWidth }
+    /// The same for every tab, so that nothing moves when switching. With the
+    /// largest text the notch is only 125 points wide, but the tabs are not smaller.
+    var openWidth: CGFloat { max(notchSize.width + 2 * Self.sideWidth, 496) }
+
+    /// The row with the tabs, level with the notch.
+    var headerHeight: CGFloat { kind == .notch ? max(notchSize.height, 28) : 38 }
+
+    /// Nothing to be seen: behind the notch, or gone.
+    var isAtRest: Bool { mode == .closed && level == nil && wingWidth == 0 }
 
     func contentSize(for mode: Mode) -> CGSize {
         switch mode {
-        case .closed: return CGSize(width: notchSize.width + 2 * wingWidth, height: notchSize.height)
-        case .open: return CGSize(width: openWidth, height: notchSize.height + Self.bodyHeight + (showsNote ? Self.noteHeight : 0))
+        case .closed:
+            // A little smaller than the notch, so that not a single pixel shows around it.
+            if kind == .notch { return isAtRest ? CGSize(width: notchSize.width - 2, height: notchSize.height - 1)
+                : CGSize(width: notchSize.width + 2 * wingWidth, height: notchSize.height) }
+            return level == nil ? CGSize(width: notchSize.width, height: 20) : CGSize(width: 2 * Self.levelWidth + 24, height: 34)
+        case .open: return CGSize(width: openWidth, height: headerHeight + Self.bodyHeight + (showsNote ? Self.noteHeight : 0))
         case .windows: return picker.size
         }
     }
