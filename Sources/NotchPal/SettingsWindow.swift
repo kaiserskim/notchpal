@@ -29,7 +29,7 @@ struct SettingsView: View {
     @State private var isTrusted = WindowMover.isTrusted
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
-    private let hasNotch = NSScreen.screens.contains { $0.safeAreaInsets.top > 0 }
+    private let hasNotch = NotchedScreen.find() != nil
     private let refresh = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {

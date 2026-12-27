@@ -3,6 +3,28 @@ import NotchPalCore
 import Observation
 import SwiftUI
 
+@MainActor
+enum NotchedScreen {
+    /// Lets the app be developed and tested on a Mac without a notch.
+    private static let simulatesNotch = ProcessInfo.processInfo.environment["NOTCHPAL_SIMULATE_NOTCH"] == "1"
+
+    static func find() -> (screen: NSScreen, geometry: NotchGeometry)? {
+        for screen in NSScreen.screens {
+            if let geometry = NotchGeometry(
+                screenFrame: screen.frame, topInset: screen.safeAreaInsets.top,
+                leftAreaWidth: screen.auxiliaryTopLeftArea?.width,
+                rightAreaWidth: screen.auxiliaryTopRightArea?.width) {
+                return (screen, geometry)
+            }
+        }
+        if simulatesNotch, let screen = NSScreen.screens.first,
+           let geometry = NotchGeometry(screenFrame: screen.frame, topInset: 32, leftAreaWidth: nil, rightAreaWidth: nil) {
+            return (screen, geometry)
+        }
+        return nil
+    }
+}
+
 /// Never takes keyboard focus away from the app the user is working in.
 final class NotchPanel: NSPanel {
     override var canBecomeKey: Bool { false }
@@ -113,15 +135,9 @@ final class NotchController {
     private func updateScreen() {
         geometry = nil
         screen = nil
-        for candidate in NSScreen.screens {
-            if let found = NotchGeometry(
-                screenFrame: candidate.frame, topInset: candidate.safeAreaInsets.top,
-                leftAreaWidth: candidate.auxiliaryTopLeftArea?.width,
-                rightAreaWidth: candidate.auxiliaryTopRightArea?.width) {
-                geometry = found
-                screen = candidate
-                break
-            }
+        if let found = NotchedScreen.find() {
+            geometry = found.geometry
+            screen = found.screen
         }
         close()
         guard let geometry else {
