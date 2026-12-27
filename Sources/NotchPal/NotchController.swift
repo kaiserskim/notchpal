@@ -21,7 +21,7 @@ enum NotchedScreen {
             }
         }
         guard let simulated, let screen = NSScreen.screens.first else { return nil }
-        let sizes = simulated.split(separator: "x").compactMap { Double($0) }
+        let sizes = simulated.split(separator: "x").compactMap { Double($0) }.map { CGFloat($0) }
         let side = sizes.count > 1 ? (screen.frame.width - sizes[0]) / 2 : nil
         return NotchGeometry(screenFrame: screen.frame, topInset: sizes.count > 1 ? sizes[1] : 32, leftAreaWidth: side,
                              rightAreaWidth: side, menuBarHeight: sizes.count > 2 ? sizes[2] : 0).map { (screen, $0) }
