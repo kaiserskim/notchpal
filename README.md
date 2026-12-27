@@ -10,6 +10,8 @@ NotchPal does not show the time, calendar, battery or anything else the menu bar
 
 On macOS 26 and later the open notch is Liquid Glass. Earlier versions get a blurred material.
 
+Music and files each have their own tab, so the notch shows one thing at a time. It opens on the tab you used last, and switches to Files by itself when you drag a file in.
+
 ## Requirements
 
 A MacBook with a notch (any MacBook Air or Pro that has one) and macOS 14 or later. The notch is measured from the screen, so every size and display scaling works. "Scale to fit below built-in camera" hides the notch and must be off.
@@ -39,6 +41,7 @@ Apps downloaded from CI or a release are not notarized, so macOS blocks them the
 | To | Do this |
 | --- | --- |
 | Open the notch | Rest the pointer on it, or click it |
+| Switch between music and files | Click a tab to the left of the notch |
 | Arrange a window | Drag it by the title bar up into the notch, then drop it on a layout |
 | Add files | Drag them to the notch, or open it and press Paste |
 | Act on some files only | Click them (⌘-click for several); with no selection, buttons act on all |

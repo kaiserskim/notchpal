@@ -45,7 +45,7 @@ struct MediaView: View {
 
     var body: some View {
         if let track = media.nowPlaying {
-            HStack(spacing: 14) {
+            HStack(spacing: 18) {
                 Button(action: media.openPlayer) {
                     ArtworkView(image: media.artwork, cornerRadius: 14)
                         .frame(width: 112, height: 112)
@@ -66,6 +66,12 @@ struct MediaView: View {
                 }
                 .frame(height: 112)
             }
+        } else if !media.isUnavailable {
+            VStack(spacing: 8) {
+                Image(systemName: "music.note").font(.system(size: 22))
+                Text("Nothing playing").font(.system(size: 12, weight: .medium))
+            }
+            .foregroundStyle(.secondary)
         } else {
             Text("Music controls do not work on this version of macOS yet. Look for a NotchPal update.")
                 .font(.caption)

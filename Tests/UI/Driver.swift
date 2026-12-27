@@ -34,7 +34,7 @@ func pixel(_ x: CGFloat, _ y: CGFloat) -> NSColor {
 }
 /// The top row of the open notch is black well beyond the notch and its wings.
 func isExpanded() -> Bool {
-    [(-160, 6), (-150, 12), (-155, 20)].allSatisfy { x, y in
+    [(160, 6), (150, 12), (155, 20)].allSatisfy { x, y in
         let c = pixel(midX + CGFloat(x), CGFloat(y)); return c.redComponent + c.greenComponent + c.blueComponent < 0.05
     }
 }
@@ -130,15 +130,10 @@ func extras() -> AXUIElement? {
     return (attribute(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement])?.first
 }
 func isHelperRunning() -> Bool { !shell("/usr/bin/pgrep", ["-f", "mediaremote-adapter.pl"]).isEmpty }
-/// Width of a button of NotchPal, to notice labels that were cut off.
-func width(_ label: String) -> CGFloat {
-    guard let app = running().first, let e = find(AXUIElementCreateApplication(app.processIdentifier), {
-        attribute($0, kAXDescriptionAttribute) as? String == label || attribute($0, kAXTitleAttribute) as? String == label
-    }), let value = attribute(e, kAXSizeAttribute) else { return 0 }
-    var size = CGSize.zero
-    AXValueGetValue(value as! AXValue, .cgSize, &size)
-    return size.width
-}
+/// Which tab the open notch is on, judging by what it shows.
+func isOnMusic() -> Bool { element("Convert") == nil && (element("Nothing playing") ?? element("Play") ?? element("Pause")) != nil }
+func isOnFiles() -> Bool { element("Next") == nil && (element("Drop files here") ?? element("Convert")) != nil }
+func selectTab(_ title: String) { clickElement(title, role: "AXButton"); pause(0.5) }
 /// Waits for something that takes longer on a busy machine.
 func eventually(_ condition: () -> Bool) -> Bool {
     for _ in 0..<20 { if condition() { return true }; pause(0.3) }
@@ -195,6 +190,11 @@ print("CPU at rest: \(cpu())%")
 check("closed at rest", !isExpanded())
 openNotch(); pause(0.4); shot("03-open-empty")
 check("opens on hover", isExpanded())
+check("starts on the Music tab", isOnMusic())
+selectTab("Files"); shot("03b-files-empty")
+check("Files tab shows only files", isOnFiles())
+selectTab("Music")
+check("Music tab shows only music", isOnMusic())
 move(away); pause(0.9)
 check("closes when the pointer leaves", !isExpanded())
 
@@ -263,6 +263,7 @@ for (index, name) in ["photo.png", "report.docx"].enumerated() {
     check("drop \(name) on the shelf", eventually { shelfCount() == index + 1 }, "\(shelfCount()) on shelf")
 }
 pause(0.5); shot("09-shelf")
+check("dragging a file in switches to Files", isOnFiles())
 check("originals stay in place", names(files) == ["photo.png", "report.docx"], "\(names(files))")
 
 // 5. Convert both to PDF through the menu
@@ -309,8 +310,10 @@ let brightest = (0..<wingImage.pixelsWide).flatMap { x in (0..<wingImage.pixelsH
     wingImage.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!.greenComponent } }.max()!
 check("playing indicator is visible", brightest > 0.7, "\(brightest)")
 print("CPU while music plays: \(cpu())%")
-openNotch(); pause(0.8); shot("16-music")
-let widthsWithMusic = ["Convert", "Copy", "Paste"].map(width)
+openNotch(); pause(0.4)
+check("opens on the tab used last", isOnFiles())
+selectTab("Music"); shot("16-music")
+check("music has the notch to itself", isOnMusic())
 clickElement("Pause"); pause(1.5); shot("17-paused")
 check("play/pause reaches the player", commands().contains { ["toggle", "pause"].contains($0) }, "\(commands())")
 clickElement("Next"); pause(1.5)
@@ -332,8 +335,7 @@ check("music helper is running", isHelperRunning())
 chooseFromMenu("Music"); pause(1.5)
 check("turning music off stops the helper", !isHelperRunning())
 openNotch(); pause(0.4); shot("20-files-only"); check("files still work without music", isExpanded() && element("Copy") != nil)
-let widths = ["Convert", "Copy", "Paste"].map(width)
-check("button labels are not cut off beside music", widths == widthsWithMusic && !widths.contains(0), "\(widthsWithMusic) \(widths)")
+check("no tabs with a single feature", element("Files", role: "AXButton") == nil)
 move(away); pause(0.9)
 openStatusMenu(); chooseFromMenu("Files"); pause(0.8); openNotch(); pause(0.4)
 check("nothing opens with music and files off", !isExpanded())
@@ -389,6 +391,7 @@ shell("/usr/bin/open", ["--env", "NOTCHPAL_SIMULATE_NOTCH=1", "build/NotchPal.ap
 check("no settings window on second launch", !windows("NotchPal").contains { $0.layer == 0 })
 openNotch(); pause(0.5); shot("24-relaunched")
 check("opens after a restart", isExpanded())
+check("the last tab survives a restart", isOnMusic())
 check("shelf survives a restart", shelfCount() == onShelf, "\(shelfCount()) of \(onShelf)")
 print("\(failures) failed")
 exit(failures == 0 ? 0 : 1)
