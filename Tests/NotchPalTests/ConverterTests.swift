@@ -83,6 +83,35 @@ final class ConverterTests: XCTestCase {
         }
     }
 
+    /// Scans are images scaled to the page, often with the page rotated.
+    func testScannedAndRotatedPage() throws {
+        let scan = file("scan.pdf"), rotated = file("rotated.pdf")
+        var box = CGRect(x: 0, y: 0, width: 72, height: 36)
+        let context = try XCTUnwrap(CGContext(scan as CFURL, mediaBox: &box, nil))
+        context.beginPDFPage(nil)
+        context.draw(makeImage(), in: box)
+        context.endPDFPage()
+        context.closePDF()
+        let image = try load(PDFConversion.convert(scan, to: .png, output: file("scan.png")))
+        XCTAssertEqual([image.pixelsWide, image.pixelsHigh], [200, 100])
+        XCTAssertEqual(middleRow(image), "RRRRRwwwww")
+
+        let document = try XCTUnwrap(PDFDocument(url: scan))
+        document.page(at: 0)?.rotation = 180
+        XCTAssertTrue(document.write(to: rotated))
+        let half = try load(PDFConversion.convert(rotated, to: .png, output: file("half.png")))
+        XCTAssertEqual(middleRow(half), "wwwwwRRRRR")
+        document.page(at: 0)?.rotation = 90
+        XCTAssertTrue(document.write(to: rotated))
+        let quarter = try load(PDFConversion.convert(rotated, to: .png, output: file("quarter.png")))
+        XCTAssertEqual([quarter.pixelsWide, quarter.pixelsHigh], [100, 200])
+        // Clockwise: the red left half ends up on top.
+        let top = try XCTUnwrap(quarter.colorAt(x: 50, y: 40)?.usingColorSpace(.sRGB))
+        let bottom = try XCTUnwrap(quarter.colorAt(x: 50, y: 160)?.usingColorSpace(.sRGB))
+        XCTAssertLessThan(top.greenComponent, 0.3)
+        XCTAssertGreaterThan(bottom.greenComponent, 0.9)
+    }
+
     func testImageBecomesPDFPageOfTheSameSize() throws {
         let png = file("a.png"), pdf = file("a.pdf")
         try ImageConversion.write(makeImage(), to: .png, output: png)
