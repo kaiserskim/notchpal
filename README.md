@@ -73,6 +73,13 @@ Results are saved next to the original. Originals are never changed and existing
 
 Word to PDF is as good as the app doing it. NotchPal uses LibreOffice if it is installed, then Pages. With neither, it falls back to the text engine in macOS, which leaves out images, headers and footers, and it tells you so. Animated GIFs convert as their first frame. Markdown is treated as plain text.
 
+## Privacy and security
+
+- NotchPal makes no network connections and collects nothing. What is playing and what is on the shelf stay on your Mac.
+- Files are converted in a separate process that has no network access and can write only to temporary folders; NotchPal then puts the result next to the original. A damaged or malicious file can make a conversion fail, not take down the notch. Pages, Numbers and Keynote are the exception: they do the export themselves, under their own rules.
+- LibreOffice is only started if it carries The Document Foundation's signature.
+- Titles, times and covers reported by players and web pages are limited in size and checked before they are shown.
+
 ## How it works
 
 `Sources/NotchPalCore` holds the logic that needs no Mac (geometry, layouts, decoding, conversion rules) and is covered by tests that also run on Linux. `Sources/NotchPal` is the app.

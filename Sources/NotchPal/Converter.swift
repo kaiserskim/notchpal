@@ -2,12 +2,14 @@ import AppKit
 import AVFoundation
 import ImageIO
 import NotchPalCore
+import Observation
 import PDFKit
 import UniformTypeIdentifiers
 
 /// Converts files with what macOS ships, plus LibreOffice or iWork when
 /// installed. Originals are never modified and nothing is ever overwritten.
 @MainActor
+@Observable
 final class Converter {
     struct Output {
         let url: URL
@@ -15,16 +17,34 @@ final class Converter {
         var note: String?
     }
 
-    private var appURLs: [OfficeApp: URL] = [:]
+    /// Found by `findApps`, which is too slow to call on the main thread.
+    var appURLs: [OfficeApp: URL] = [:]
     var installedApps: Set<OfficeApp> { Set(appURLs.keys) }
 
-    init() { refreshInstalledApps() }
+    /// The program to run as `ConversionHelper`.
+    @ObservationIgnored private let helper: URL
 
-    func refreshInstalledApps() {
-        appURLs = [:]
+    init(helper: URL = Bundle.main.executableURL!) { self.helper = helper }
+
+    nonisolated static func findApps() -> [OfficeApp: URL] {
+        var result: [OfficeApp: URL] = [:]
         for app in OfficeApp.allCases {
-            appURLs[app] = app.bundleIdentifiers.lazy
+            result[app] = app.bundleIdentifiers.lazy
                 .compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }.first
+        }
+        return result
+    }
+
+    private nonisolated static let workPrefix = "NotchPal-"
+
+    /// Clears away what an earlier run could not, because it was cut short.
+    nonisolated static func removeLeftovers() {
+        DispatchQueue.global(qos: .utility).async {
+            let files = FileManager.default
+            let names = (try? files.contentsOfDirectory(atPath: files.temporaryDirectory.path)) ?? []
+            for name in names where name.hasPrefix(workPrefix) && UUID(uuidString: String(name.dropFirst(workPrefix.count))) != nil {
+                try? files.removeItem(at: files.temporaryDirectory.appendingPathComponent(name))
+            }
         }
     }
 
@@ -34,8 +54,8 @@ final class Converter {
         guard let kind = FileKind(fileExtension: input.pathExtension) else {
             throw ToolError("This kind of file cannot be converted.")
         }
-        let work = FileManager.default.temporaryDirectory.appendingPathComponent("NotchPal-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        let work = FileManager.default.temporaryDirectory.appendingPathComponent(Self.workPrefix + UUID().uuidString)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: work) }
 
         let name = input.deletingPathExtension().lastPathComponent
@@ -44,13 +64,13 @@ final class Converter {
 
         switch kind {
         case .image:
-            let destination = output
-            try await Task.detached { try ImageConversion.convert(input, to: format, output: destination) }.value
+            try await runHelper(input, to: format, output: output, work: work, timeout: 300)
         case .pdf:
-            let destination = output
-            output = try await Task.detached { try PDFConversion.convert(input, to: format, output: destination) }.value
+            try await runHelper(input, to: format, output: output, work: work, timeout: 1800)
+            let folder = PDFConversion.folder(for: output, format: format)
+            if FileManager.default.fileExists(atPath: folder.path) { output = folder }
         case .document where format != .pdf:
-            try await ToolRunner.run(.textutil(input: input, output: output, to: format))
+            try await run(.textutil(input: input, output: output, to: format), work: work, timeout: 300)
             if format != .txt, Self.isOffice(input) { note = "Converted text and basic styling. Images are not included." }
         case .document, .pagesDocument, .spreadsheet, .presentation:
             note = try await exportPDF(input, kind: kind, output: output, work: work)
@@ -58,9 +78,9 @@ final class Converter {
             guard let command = ToolCommand.afconvert(input: input, output: output, to: format) else {
                 throw ToolError("This conversion is not supported.")
             }
-            try await ToolRunner.run(command, timeout: 600)
+            try await run(command, work: work, timeout: 1800)
         case .video:
-            try await VideoConversion.convert(input, to: format, output: output)
+            try await runHelper(input, to: format, output: output, work: work, timeout: 4 * 3600)
         }
 
         guard FileManager.default.fileExists(atPath: output.path) else {
@@ -68,6 +88,20 @@ final class Converter {
         }
         let result = (try? FileNaming.place(output, in: input.deletingLastPathComponent(), move: true))
         return Output(url: try result ?? FileNaming.place(output, in: fallbackDirectory, move: true), note: note)
+    }
+
+    /// Conversions give way to whatever else the Mac is doing.
+    private func run(_ command: ToolCommand, work: URL, timeout: TimeInterval) async throws {
+        try await ToolRunner.run(command.sandboxed(writingTo: work), timeout: timeout, priority: .utility)
+    }
+
+    private func runHelper(_ input: URL, to format: FileFormat, output: URL, work: URL, timeout: TimeInterval) async throws {
+        let command = ConversionHelper(format: format, input: input, output: output).command(executable: helper)
+        do {
+            try await run(command, work: work, timeout: timeout)
+        } catch let error as ToolError where !error.isTimeout {
+            throw ToolError(ConversionHelper.message(in: error.message) ?? "The file could not be read. It may be damaged.")
+        }
     }
 
     // MARK: Office documents
@@ -83,9 +117,13 @@ final class Converter {
             guard let appURL = appURLs[app] else { continue }
             do {
                 if app == .libreOffice {
-                    try await ToolRunner.run(.libreOffice(
+                    guard await Task.detached(operation: { CodeSignature.isLibreOffice(appURL) }).value else {
+                        throw ToolError("This copy of LibreOffice has been changed, so NotchPal does not use it.")
+                    }
+                    try await run(.libreOffice(
                         executable: appURL.appendingPathComponent("Contents/MacOS/soffice").path,
-                        input: input, directory: work, profile: work.appendingPathComponent("profile")))
+                        input: input, directory: work, profile: work.appendingPathComponent("profile")),
+                        work: work, timeout: 300)
                 } else if let identifier = Bundle(url: appURL)?.bundleIdentifier {
                     try await ToolRunner.run(.iWork(bundleIdentifier: identifier, input: input, output: output))
                 }
@@ -97,7 +135,7 @@ final class Converter {
         guard kind == .document else {
             throw lastError ?? ToolError("Install LibreOffice, or the matching Apple app, to convert this file.")
         }
-        try DocumentPrinter.writePDF(of: input, to: output)
+        try await runHelper(input, to: .pdf, output: output, work: work, timeout: 600)
         return Self.isOffice(input)
             ? "No images or headers. Install Pages or LibreOffice to keep them."
             : nil
@@ -165,6 +203,10 @@ enum ImageConversion {
         guard let source = CGImageSourceCreateWithURL(input as CFURL, nil), CGImageSourceGetCount(source) > 0 else {
             throw ToolError("The image could not be read.")
         }
+        // A small file can unpack to more than fits in memory.
+        guard let pixels = pixelCount(source), pixels <= maximumPixels else {
+            throw ToolError("The image is too large to convert on this Mac.")
+        }
         guard let image = uprightImage(source) else { throw ToolError("The image could not be decoded.") }
         if format == .pdf {
             let size = NSSize(width: image.width, height: image.height)
@@ -177,6 +219,17 @@ enum ImageConversion {
         } else {
             try write(image, to: format, output: output)
         }
+    }
+
+    /// As many as take up a quarter of this Mac's memory.
+    private static let maximumPixels = Int(clamping: ProcessInfo.processInfo.physicalMemory / 16)
+
+    static func pixelCount(_ source: CGImageSource) -> Int? {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, width > 0,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, height > 0 else { return nil }
+        let (count, overflow) = width.multipliedReportingOverflow(by: height)
+        return overflow ? .max : count
     }
 
     /// Applies the EXIF rotation to the pixels, since not every format can store it.
@@ -233,7 +286,14 @@ enum ImageConversion {
 }
 
 enum PDFConversion {
-    /// Returns the file, or a folder of images if the PDF has several pages.
+    /// Where the images go if the PDF has several pages.
+    static func folder(for output: URL, format: FileFormat) -> URL {
+        let name = output.deletingPathExtension().lastPathComponent
+        return output.deletingLastPathComponent().appendingPathComponent("\(name) \(format.rawValue.uppercased())")
+    }
+
+    /// Writes and returns `output`, or a folder of images if the PDF has several pages.
+    @discardableResult
     static func convert(_ input: URL, to format: FileFormat, output: URL) throws -> URL {
         guard let document = PDFDocument(url: input), !document.isLocked else {
             throw ToolError("The PDF is damaged or protected with a password.")
@@ -246,7 +306,7 @@ enum PDFConversion {
             return output
         }
         let name = output.deletingPathExtension().lastPathComponent
-        let folder = output.deletingLastPathComponent().appendingPathComponent("\(name) \(format.rawValue.uppercased())")
+        let folder = folder(for: output, format: format)
         let isSinglePage = document.pageCount == 1
         if !isSinglePage { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
         for index in 0..<document.pageCount {
@@ -262,11 +322,16 @@ enum PDFConversion {
         return isSinglePage ? output : folder
     }
 
-    /// 200 dpi on white.
+    /// More would be a page of over a meter on each side.
+    private static let maximumPixels: CGFloat = 100_000_000
+
+    /// 200 dpi on white, or less for a page that claims to be enormous.
     private static func render(_ page: PDFPage) -> CGImage? {
         let bounds = page.bounds(for: .cropBox)
         let rotated = page.rotation % 180 != 0
-        let scale: CGFloat = 200.0 / 72.0
+        let area = bounds.width * bounds.height
+        guard area.isFinite, area > 0 else { return nil }
+        let scale = min(200.0 / 72.0, (maximumPixels / area).squareRoot())
         let width = Int(((rotated ? bounds.height : bounds.width) * scale).rounded())
         let height = Int(((rotated ? bounds.width : bounds.height) * scale).rounded())
         guard width > 0, height > 0, let context = CGContext(
@@ -283,7 +348,10 @@ enum PDFConversion {
 
 enum VideoConversion {
     static func convert(_ input: URL, to format: FileFormat, output: URL) async throws {
-        let asset = AVURLAsset(url: input)
+        // A movie file can point to parts of itself elsewhere. Do not go there.
+        let asset = AVURLAsset(url: input, options: [
+            AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue,
+        ])
         let fileType: AVFileType = format == .m4a ? .m4a : format == .mov ? .mov : .mp4
         // Repackaging without re-encoding is instant and lossless when the codecs allow it.
         let presets = format == .m4a

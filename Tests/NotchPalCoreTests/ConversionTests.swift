@@ -63,6 +63,33 @@ final class ConversionTests: XCTestCase {
         } catch { XCTAssertLessThan(Date().timeIntervalSince(started), 5) }
     }
 
+    func testToolThatIgnoresTheTimeoutIsKilled() async throws {
+        let start = Date()
+        do {
+            try await ToolRunner.run(ToolCommand(executable: "/bin/sh", arguments: ["-c", "trap '' TERM; while :; do sleep 0.1; done"]), timeout: 0.3)
+            XCTFail("should have timed out")
+        } catch let error as ToolError { XCTAssertTrue(error.isTimeout) }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 10)
+    }
+
+    func testToolsGetACleanEnvironment() async throws {
+        setenv("PERL5OPT", "-Mevil", 1)
+        setenv("DYLD_INSERT_LIBRARIES_TEST", "evil", 1)
+        defer { unsetenv("PERL5OPT"); unsetenv("DYLD_INSERT_LIBRARIES_TEST") }
+        let output = try await ToolRunner.run(ToolCommand(executable: "/usr/bin/env", arguments: []))
+        XCTAssertTrue(output.contains("PATH=/usr/bin:/bin:/usr/sbin:/sbin"), output)
+        XCTAssertFalse(output.contains("evil"), output)
+    }
+
+    func testSandboxKeepsTheCommandIntact() {
+        let inner = ToolCommand(executable: "/usr/bin/textutil", arguments: ["-convert", "a \"b\" (c)"])
+        let outer = inner.sandboxed(writingTo: URL(fileURLWithPath: "/no \"such\") folder"))
+        XCTAssertEqual(outer.executable, "/usr/bin/sandbox-exec")
+        XCTAssertEqual(outer.name, "textutil")
+        XCTAssertEqual(Array(outer.arguments.suffix(3)), [inner.executable] + inner.arguments)
+        XCTAssertFalse(outer.arguments[1].contains("such"), "paths are passed as parameters, never spliced in")
+    }
+
     func testIWorkScriptKeepsPathsOutOfSource() {
         let input = URL(fileURLWithPath: "/tmp/we\"ird & name.docx")
         let command = ToolCommand.iWork(bundleIdentifier: "com.apple.iWork.Pages", input: input,

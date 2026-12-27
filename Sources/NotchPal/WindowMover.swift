@@ -17,6 +17,11 @@ final class WindowMover {
     private var originalFrames: [CGWindowID: CGRect] = [:]
     private var snappedSizes: [CGWindowID: CGSize] = [:]
 
+    init() {
+        // Do not hang for long if an app is not responding.
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
+    }
+
     static var isTrusted: Bool { AXIsProcessTrusted() }
 
     static func requestAccess() {
@@ -96,8 +101,6 @@ final class WindowMover {
     private func axWindow(for window: WindowInfo) -> AXUIElement? {
         guard let frame = currentInfo(of: window)?.frame else { return nil }
         let app = AXUIElementCreateApplication(window.pid)
-        // Do not hang if the app is not responding.
-        AXUIElementSetMessagingTimeout(app, 1)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
               let elements = value as? [AXUIElement] else { return nil }

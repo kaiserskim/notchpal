@@ -7,14 +7,21 @@ on:
   pull_request:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
+    name: Test and build
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
       - name: Test
         run: swift test
       - name: Build app
@@ -26,12 +33,48 @@ jobs:
         run: |
           /usr/bin/perl build/NotchPal.app/Contents/Resources/mediaremote-adapter.pl \
             "$PWD/build/NotchPal.app/Contents/Frameworks/MediaRemoteAdapter.framework" get
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: NotchPal
           path: build/NotchPal.zip
-      - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+          if-no-files-found: error
+
+  # Looks for memory errors and data races while the tests run.
+  sanitize:
+    name: Test with ${{ matrix.sanitizer }} sanitizer
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address, thread]
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      # Its conversion is only tested where it is installed.
+      - if: matrix.sanitizer == 'address'
+        run: |
+          brew install --cask libreoffice
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/LibreOffice.app
+          echo EXPECT_LIBREOFFICE=1 >> "$GITHUB_ENV"
+      - run: swift test --sanitize="$SANITIZER"
+        env:
+          SANITIZER: ${{ matrix.sanitizer }}
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, sanitize]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # to create the release
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: NotchPal
+      - run: gh release create "$GITHUB_REF_NAME" NotchPal.zip --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" build/NotchPal.zip --generate-notes
+          GH_REPO: ${{ github.repository }}

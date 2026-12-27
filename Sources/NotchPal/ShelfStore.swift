@@ -3,7 +3,7 @@ import NotchPalCore
 import Observation
 import UniformTypeIdentifiers
 
-struct ShelfItem: Identifiable, Equatable {
+struct ShelfItem: Identifiable, Equatable, Sendable {
     let id: UUID
     var url: URL
     /// Follows the file if it is moved or renamed.
@@ -29,16 +29,20 @@ final class ShelfStore {
     }
 
     @ObservationIgnored private var messageTask: Task<Void, Never>?
-    @ObservationIgnored let converter = Converter()
+    let converter = Converter()
+    @ObservationIgnored private var isLoaded = false
+    @ObservationIgnored private var isRefreshing = false
 
-    private static let supportDirectory = FileManager.default
+    private nonisolated static let supportDirectory = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("NotchPal")
-    private static let storage = supportDirectory.appendingPathComponent("Shelf")
-    private static let index = supportDirectory.appendingPathComponent("shelf.json")
+    private nonisolated static let storage = supportDirectory.appendingPathComponent("Shelf")
+    private nonisolated static let index = supportDirectory.appendingPathComponent("shelf.json")
 
     init() {
         try? FileManager.default.createDirectory(at: Self.storage, withIntermediateDirectories: true)
-        load()
+        // Pasted images can be private.
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: Self.supportDirectory.path)
+        Task { await load() }
     }
 
     /// What buttons act on: the selection, or everything when nothing is selected.
@@ -47,15 +51,16 @@ final class ShelfStore {
     // MARK: Adding
 
     func add(_ urls: [URL]) {
+        let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path + "/"
+        var known = Set(items.map(\.url.path))
         for url in urls {
             var url = url.standardizedFileURL
             // Files in temporary folders are about to disappear. Keep a copy.
-            let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path
             if url.resolvingSymlinksInPath().path.hasPrefix(temporary),
                let copy = try? FileNaming.place(url, in: Self.storage, move: false) {
                 url = copy
             }
-            guard !items.contains(where: { $0.url.path == url.path }) else { continue }
+            guard known.insert(url.path).inserted else { continue }
             items.append(ShelfItem(id: UUID(), url: url, bookmark: try? url.bookmarkData()))
         }
         save()
@@ -82,24 +87,26 @@ final class ShelfStore {
             }
             return true
         }
-        if let data = Self.pngData(from: pasteboard) {
-            let url = FileNaming.available(name: "Pasted image", fileExtension: "png", in: Self.storage)
-            do {
-                try data.write(to: url)
-                add([url])
-                return true
-            } catch {
-                show(error.localizedDescription, isError: true)
+        let png = pasteboard.data(forType: .png)
+        guard let data = png ?? pasteboard.data(forType: .tiff) else { return false }
+        Task {
+            // Turning a large screenshot into a PNG takes a moment.
+            let result = await Self.onFileQueue { () -> Result<URL, Error> in
+                Result {
+                    guard let png = png ?? NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) else {
+                        throw ToolError("The image could not be read.")
+                    }
+                    let url = FileNaming.available(name: "Pasted image", fileExtension: "png", in: Self.storage)
+                    try png.write(to: url, options: .withoutOverwriting)
+                    return url
+                }
+            }
+            switch result {
+            case .success(let url): add([url])
+            case .failure(let error): show(error.localizedDescription, isError: true)
             }
         }
-        return false
-    }
-
-    private static func pngData(from pasteboard: NSPasteboard) -> Data? {
-        if let png = pasteboard.data(forType: .png) { return png }
-        return pasteboard.data(forType: .tiff)
-            .flatMap(NSBitmapImageRep.init(data:))?
-            .representation(using: .png, properties: [:])
+        return true
     }
 
     // MARK: Clipboard
@@ -237,44 +244,70 @@ final class ShelfStore {
         urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) files"
     }
 
+    /// Looks at files away from the main thread, because one on a network drive
+    /// that went away can take a long time to answer.
+    private static let fileQueue = DispatchQueue(label: "app.notchpal.shelf", qos: .userInitiated)
+
+    private static func onFileQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in fileQueue.async { continuation.resume(returning: work()) } }
+    }
+
     /// Follows files that moved and drops the ones that are gone.
     func refresh() {
-        converter.refreshInstalledApps()
         canPaste = DropContainerView.canAccept(.general)
-        var changed = false
-        items = items.compactMap { item in
-            if FileManager.default.fileExists(atPath: item.url.path) { return item }
-            changed = true
-            guard let bookmark = item.bookmark else { return nil }
-            var isStale = false
-            guard let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
-                                     relativeTo: nil, bookmarkDataIsStale: &isStale),
-                  FileManager.default.fileExists(atPath: url.path),
-                  !url.pathComponents.contains(".Trash") else { return nil }
-            var item = item
-            item.url = url
-            if isStale { item.bookmark = try? url.bookmarkData() }
-            return item
+        guard isLoaded, !isRefreshing else { return }
+        isRefreshing = true
+        let before = items
+        Task {
+            let (apps, after) = await Self.onFileQueue { (Converter.findApps(), before.map(Self.locate)) }
+            isRefreshing = false
+            if converter.appURLs != apps { converter.appURLs = apps }
+            for (old, new) in zip(before, after) where old != new {
+                // It may have been moved or removed here in the meantime.
+                guard let index = items.firstIndex(of: old) else { continue }
+                if let new { items[index] = new } else { items.remove(at: index) }
+            }
+            selection.formIntersection(items.map(\.id))
+            if before.map(Optional.some) != after { save() }
         }
-        selection.formIntersection(items.map(\.id))
-        if changed { save() }
+    }
+
+    /// Nil if the file is gone.
+    private nonisolated static func locate(_ item: ShelfItem) -> ShelfItem? {
+        if FileManager.default.fileExists(atPath: item.url.path) { return item }
+        guard let bookmark = item.bookmark, let found = resolve(bookmark),
+              !found.url.pathComponents.contains(".Trash") else { return nil }
+        return ShelfItem(id: item.id, url: found.url, bookmark: found.bookmark)
+    }
+
+    private nonisolated static func resolve(_ bookmark: Data) -> (url: URL, bookmark: Data)? {
+        var isStale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
+                                 relativeTo: nil, bookmarkDataIsStale: &isStale),
+              FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return (url, isStale ? (try? url.bookmarkData()) ?? bookmark : bookmark)
     }
 
     private func save() {
+        // Saving earlier would lose what has not been loaded yet.
+        guard isLoaded else { return }
         let bookmarks = items.compactMap(\.bookmark)
         try? JSONEncoder().encode(bookmarks).write(to: Self.index, options: .atomic)
     }
 
-    private func load() {
-        guard let data = try? Data(contentsOf: Self.index),
-              let bookmarks = try? JSONDecoder().decode([Data].self, from: data) else { return }
-        for bookmark in bookmarks {
-            var isStale = false
-            if let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
-                                  relativeTo: nil, bookmarkDataIsStale: &isStale),
-               FileManager.default.fileExists(atPath: url.path) {
-                items.append(ShelfItem(id: UUID(), url: url, bookmark: bookmark))
-            }
+    private func load() async {
+        let index = Self.index
+        let (apps, loaded) = await Self.onFileQueue { () -> ([OfficeApp: URL], [ShelfItem]) in
+            let data = (try? Data(contentsOf: index)) ?? Data()
+            let bookmarks = (try? JSONDecoder().decode([Data].self, from: data)) ?? []
+            return (Converter.findApps(), bookmarks.compactMap { bookmark in
+                Self.resolve(bookmark).map { ShelfItem(id: UUID(), url: $0.url, bookmark: $0.bookmark) }
+            })
         }
+        converter.appURLs = apps
+        let added = Set(items.map(\.url.path))
+        items.insert(contentsOf: loaded.filter { !added.contains($0.url.path) }, at: 0)
+        isLoaded = true
+        if !added.isEmpty { save() }
     }
 }

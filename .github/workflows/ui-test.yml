@@ -8,20 +8,28 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ui-test-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   # Built once with the newest SDK, then tried with and without Liquid Glass.
   app:
+    name: Build app
     runs-on: macos-26
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
       - run: scripts/build-app.sh && ditto -c -k --keepParent build/NotchPal.app build/NotchPal.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: app
           path: build/NotchPal.zip
 
   ui:
+    name: Drive the app on ${{ matrix.os }}
     needs: app
     strategy:
       fail-fast: false
@@ -30,8 +38,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: app
           path: build
@@ -45,7 +55,7 @@ jobs:
             sips -s format jpeg -s formatOptions 65 -Z 1300 "$f" --out /tmp/shot.jpg >/dev/null
             echo "@@BEGIN $(basename "$f" .png)"; base64 -b 1000 -i /tmp/shot.jpg; echo "@@END"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: screenshots-${{ matrix.os }}

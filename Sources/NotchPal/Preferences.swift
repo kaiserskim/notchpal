@@ -39,7 +39,7 @@ final class Preferences {
         openOnHover = defaults.bool(forKey: "openOnHover")
         showMusicInNotch = defaults.bool(forKey: "showMusicInNotch")
         windowSnapping = defaults.bool(forKey: "windowSnapping")
-        windowGap = defaults.double(forKey: "windowGap")
+        windowGap = min(24, max(0, defaults.double(forKey: "windowGap")))
         selectedTab = defaults.string(forKey: "selectedTab").flatMap(NotchTab.init) ?? .music
         hasLaunchedBefore = defaults.bool(forKey: "hasLaunchedBefore")
     }

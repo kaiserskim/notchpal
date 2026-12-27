@@ -1,5 +1,7 @@
 import AppKit
+import AVFoundation
 import ImageIO
+import Network
 import NotchPalCore
 import PDFKit
 import XCTest
@@ -16,6 +18,11 @@ final class ConverterTests: XCTestCase {
     }
 
     override func tearDown() async throws { try? FileManager.default.removeItem(at: directory) }
+
+    /// The app's own program, which the tests are built next to.
+    private func converter() -> Converter {
+        Converter(helper: Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("NotchPal"))
+    }
 
     private func file(_ name: String) -> URL { directory.appendingPathComponent(name) }
 
@@ -118,7 +125,8 @@ final class ConverterTests: XCTestCase {
         try ImageConversion.convert(png, to: .pdf, output: pdf)
         let page = try XCTUnwrap(PDFDocument(url: pdf)?.page(at: 0))
         XCTAssertEqual(page.bounds(for: .cropBox), CGRect(x: 0, y: 0, width: 40, height: 20))
-        let back = try PDFConversion.convert(pdf, to: .png, output: file("back.png"))
+        let back = file("back.png")
+        try PDFConversion.convert(pdf, to: .png, output: back)
         XCTAssertEqual(middleRow(try load(back)), "RRRRRwwwww")
     }
 
@@ -139,7 +147,7 @@ final class ConverterTests: XCTestCase {
         let png = file("photo.png"), existing = file("photo.jpg")
         try ImageConversion.write(makeImage(), to: .png, output: png)
         try Data("keep me".utf8).write(to: existing)
-        let result = try await Converter().convert(png, to: .jpg, fallbackDirectory: directory)
+        let result = try await converter().convert(png, to: .jpg, fallbackDirectory: directory)
         XCTAssertEqual(result.url.lastPathComponent, "photo 2.jpg")
         XCTAssertEqual(try Data(contentsOf: existing), Data("keep me".utf8))
     }
@@ -150,8 +158,183 @@ final class ConverterTests: XCTestCase {
         let input = file("ping.aiff")
         try FileManager.default.copyItem(at: source, to: input)
         for format in [FileFormat.m4a, .wav, .flac] {
-            let result = try await Converter().convert(input, to: format, fallbackDirectory: directory)
+            let result = try await converter().convert(input, to: format, fallbackDirectory: directory)
             XCTAssertEqual(result.url.pathExtension, format.rawValue)
         }
+    }
+
+    func testVideoConversion() async throws {
+        let movie = file("clip.mov")
+        try await makeMovie(movie)
+        let result = try await converter().convert(movie, to: .mp4, fallbackDirectory: directory)
+        XCTAssertEqual(result.url.lastPathComponent, "clip.mp4")
+        let duration = try await AVURLAsset(url: result.url).load(.duration)
+        XCTAssertEqual(duration.seconds, 1, accuracy: 0.2)
+    }
+
+    private func makeMovie(_ url: URL) async throws {
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        writer.add(input)
+        XCTAssertTrue(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        for frame in 0..<10 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(10)) }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &buffer)
+            adaptor.append(buffer!, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 10))
+        }
+        input.markAsFinished()
+        writer.endSession(atSourceTime: CMTime(value: 10, timescale: 10))
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed)
+    }
+
+    // MARK: Files that mean harm
+
+    func testDamagedFilesAreReportedAndLeaveNothingBehind() async throws {
+        for (name, format) in [("a.png", FileFormat.jpg), ("b.pdf", .png), ("c.mov", .mp4), ("d.wav", .m4a), ("e.docx", .pdf)] {
+            let input = file(name)
+            try Data((0..<5000).map { _ in UInt8.random(in: 0...255) }).write(to: input)
+            do {
+                let result = try await converter().convert(input, to: format, fallbackDirectory: directory)
+                // The text engine takes anything it does not recognize for plain text.
+                XCTAssertEqual(name, "e.docx", "\(result.url)")
+            } catch {
+                XCTAssertFalse(error.localizedDescription.isEmpty)
+                XCTAssertLessThan(error.localizedDescription.count, 200, error.localizedDescription)
+            }
+        }
+    }
+
+    /// 100 bytes that claim to be 10 gigapixels.
+    func testDecompressionBombIsRefused() async throws {
+        let bomb = Self.png(width: 100_000, height: 100_000)
+        XCTAssertNil(Artwork.decode(bomb))
+        let input = file("bomb.png")
+        try bomb.write(to: input)
+        do {
+            _ = try await converter().convert(input, to: .jpg, fallbackDirectory: directory)
+            XCTFail("should have been refused")
+        } catch { XCTAssertEqual(error.localizedDescription, "The image is too large to convert on this Mac.") }
+    }
+
+    private static func png(width: UInt32, height: UInt32) -> Data {
+        func bytes(_ value: UInt32) -> [UInt8] { withUnsafeBytes(of: value.bigEndian, Array.init) }
+        func chunk(_ type: String, _ body: [UInt8]) -> [UInt8] {
+            let checked = Array(type.utf8) + body
+            var crc = UInt32.max
+            for byte in checked {
+                crc ^= UInt32(byte)
+                for _ in 0..<8 { crc = crc & 1 == 1 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1 }
+            }
+            return bytes(UInt32(body.count)) + checked + bytes(~crc)
+        }
+        var file: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        file += chunk("IHDR", bytes(width) + bytes(height) + [8, 6, 0, 0, 0])
+        file += chunk("IDAT", [0x78, 0x9C, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01])
+        file += chunk("IEND", [])
+        return Data(file)
+    }
+
+    func testEnormousPDFPageIsScaledDown() throws {
+        let pdf = file("huge.pdf"), png = file("huge.png")
+        var box = CGRect(x: 0, y: 0, width: 200_000, height: 100_000)
+        let context = try XCTUnwrap(CGContext(pdf as CFURL, mediaBox: &box, nil))
+        context.beginPDFPage(nil)
+        context.endPDFPage()
+        context.closePDF()
+        try PDFConversion.convert(pdf, to: .png, output: png)
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(png as CFURL, nil))
+        let pixels = try XCTUnwrap(ImageConversion.pixelCount(source))
+        XCTAssertLessThan(pixels, 110_000_000)
+        XCTAssertGreaterThan(pixels, 1_000_000)
+    }
+
+    func testCoversAreShrunkAndOtherFilesRefused() throws {
+        let large = file("large.png"), pdf = file("cover.pdf")
+        try ImageConversion.write(makeImage(width: 3000, height: 3000), to: .png, output: large)
+        XCTAssertEqual(try XCTUnwrap(Artwork.decode(Data(contentsOf: large))).width, 480)
+        try ImageConversion.convert(large, to: .pdf, output: pdf)
+        XCTAssertNil(try Artwork.decode(Data(contentsOf: pdf)))
+        XCTAssertNil(Artwork.decode(Data("<svg/>".utf8)))
+    }
+
+    /// A web page must not be able to tell that it was converted.
+    func testConvertingAWebPageStaysOffline() async throws {
+        let server = try Server()
+        for format in [FileFormat.pdf, .docx, .txt] {
+            let page = file("page \(format.rawValue).html")
+            try "<p>Hello</p><img src=\"http://127.0.0.1:\(server.port)/x.png\">".write(to: page, atomically: true, encoding: .utf8)
+            let result = try await converter().convert(page, to: format, fallbackDirectory: directory)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: result.url.path))
+        }
+        XCTAssertEqual(server.connections, 0)
+        // For comparison, and to know that the server would have noticed.
+        let page = file("page pdf.html")
+        try DocumentPrinter.writePDF(of: page, to: file("control.pdf"))
+        print("without the sandbox, converting a web page made \(server.connections) connection(s)")
+        _ = try? await URLSession.shared.data(from: XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/")))
+        XCTAssertGreaterThan(server.connections, 0)
+    }
+
+    private final class Server: @unchecked Sendable {
+        private let listener: NWListener
+        private let lock = NSLock()
+        private var count = 0
+        var connections: Int { lock.withLock { count } }
+        let port: UInt16
+
+        init() throws {
+            listener = try NWListener(using: .tcp, on: .any)
+            let ready = DispatchSemaphore(value: 0)
+            listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+            listener.newConnectionHandler = { _ in }
+            let queue = DispatchQueue(label: "server")
+            listener.start(queue: queue)
+            _ = ready.wait(timeout: .now() + 5)
+            port = listener.port?.rawValue ?? 0
+            listener.newConnectionHandler = { [weak self] connection in
+                self?.lock.withLock { self?.count += 1 }
+                connection.start(queue: queue)
+                connection.send(content: Data("HTTP/1.0 404 Not Found\r\n\r\n".utf8), isComplete: true,
+                                completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        deinit { listener.cancel() }
+    }
+
+    func testSandboxStopsStrayWritesAndConnections() async throws {
+        let server = try Server()
+        let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("notchpal-test-\(UUID().uuidString)")
+        for command in [ToolCommand(executable: "/usr/bin/touch", arguments: [home.path]),
+                        ToolCommand(executable: "/usr/bin/nc", arguments: ["-z", "-w", "2", "127.0.0.1", "\(server.port)"])] {
+            do {
+                try await ToolRunner.run(command.sandboxed(writingTo: directory))
+                XCTFail("\(command.name) was not stopped")
+            } catch {}
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: home.path))
+        XCTAssertEqual(server.connections, 0)
+        try await ToolRunner.run(ToolCommand(executable: "/usr/bin/touch", arguments: [file("ok").path]).sandboxed(writingTo: directory))
+    }
+
+    func testLibreOffice() async throws {
+        XCTAssertFalse(CodeSignature.isLibreOffice(URL(fileURLWithPath: "/System/Applications/TextEdit.app")))
+        let converter = converter()
+        converter.appURLs = Converter.findApps()
+        guard let app = converter.appURLs[.libreOffice] else {
+            XCTAssertNil(ProcessInfo.processInfo.environment["EXPECT_LIBREOFFICE"], "LibreOffice was not found")
+            throw XCTSkip("LibreOffice is not installed")
+        }
+        XCTAssertTrue(CodeSignature.isLibreOffice(app))
+        let text = file("office.txt"), docx = file("office.docx")
+        try "Made by LibreOffice".write(to: text, atomically: true, encoding: .utf8)
+        try await ToolRunner.run(.textutil(input: text, output: docx, to: .docx))
+        let result = try await converter.convert(docx, to: .pdf, fallbackDirectory: directory)
+        XCTAssertNil(result.note, "LibreOffice was used")
+        XCTAssertEqual(PDFDocument(url: result.url)?.string?.contains("Made by LibreOffice"), true)
     }
 }

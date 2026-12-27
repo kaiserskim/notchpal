@@ -1,4 +1,5 @@
 import AppKit
+import NotchPalCore
 
 @main
 @MainActor
@@ -7,6 +8,7 @@ enum Main {
     private static let delegate = AppDelegate()
 
     static func main() {
+        if let helper = ConversionHelper(arguments: CommandLine.arguments) { helper.run() }
         let app = NSApplication.shared
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
@@ -29,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         notch = controller
         controller.start()
+        Converter.removeLeftovers()
         menuBar = MenuBarItem(settings: settings) { [weak self] in self?.settingsWindow.show() }
         trackMusicSetting()
 
@@ -55,5 +58,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         media.stop()
+        ToolRunner.stopAll()
     }
 }

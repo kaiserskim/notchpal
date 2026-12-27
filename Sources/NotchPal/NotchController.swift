@@ -196,6 +196,7 @@ final class NotchController {
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pointerMoved(NSEvent.mouseLocation) }
         }
+        timer.tolerance = 0.05
         RunLoop.main.add(timer, forMode: .common)
         activeTimer = timer
     }
@@ -338,6 +339,8 @@ final class NotchController {
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
+        // Lets the system combine this with other work.
+        timer.tolerance = 0.025
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
         poll()
@@ -367,7 +370,7 @@ final class NotchController {
         wasPressed = pressed
 
         // Let clicks beside the visible content reach whatever is behind it.
-        panel.ignoresMouseEvents = !inside
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
 
         // Stay open during a menu, or while dragging a file out or scrubbing.
         if inside || isTrackingMenu || (pressed && pressBeganInside) {
