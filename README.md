@@ -22,7 +22,11 @@ xcode-select --install
 scripts/build-app.sh && open build/NotchPal.app
 ```
 
-Running the tests (`swift test`) needs the full Xcode.
+Running the tests (`swift test`) needs the full Xcode. `Tests/UI` drives the finished app with real mouse events and takes screenshots; it takes over the machine, so it only runs in CI. To try the app on a Mac without a notch, start it with a simulated one:
+
+```bash
+open --env NOTCHPAL_SIMULATE_NOTCH=1 build/NotchPal.app
+```
 
 Apps downloaded from CI or a release are not notarized, so macOS blocks them the first time. Allow NotchPal in System Settings › Privacy & Security › Open Anyway.
 

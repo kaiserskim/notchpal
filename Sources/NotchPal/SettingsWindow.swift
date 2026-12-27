@@ -16,6 +16,8 @@ final class SettingsWindow {
             window.title = "NotchPal"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
+            // The window has no size until SwiftUI has laid it out.
+            window.setContentSize(hosting.view.fittingSize)
             window.center()
             self.window = window
         }
@@ -29,7 +31,7 @@ struct SettingsView: View {
     @State private var isTrusted = WindowMover.isTrusted
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
-    private let hasNotch = NSScreen.screens.contains { $0.safeAreaInsets.top > 0 }
+    private let hasNotch = NotchedScreen.find() != nil
     private let refresh = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {

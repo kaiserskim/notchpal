@@ -35,7 +35,7 @@ struct ShelfView: View {
             .contentShape(Rectangle())
             .onTapGesture { shelf.selection = [] }
 
-            toolbar.frame(height: 24)
+            toolbar.frame(height: 26)
         }
     }
 
@@ -82,6 +82,7 @@ struct ShelfView: View {
                 .font(.caption2)
                 .foregroundStyle(message.isError ? Color.orange : Color.secondary)
                 .lineLimit(2)
+                .minimumScaleFactor(0.8)
                 .help(message.text)
         } else if !shelf.items.isEmpty {
             let count = shelf.targets.count

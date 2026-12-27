@@ -3,6 +3,28 @@ import NotchPalCore
 import Observation
 import SwiftUI
 
+@MainActor
+enum NotchedScreen {
+    /// Lets the app be developed and tested on a Mac without a notch.
+    private static let simulatesNotch = ProcessInfo.processInfo.environment["NOTCHPAL_SIMULATE_NOTCH"] == "1"
+
+    static func find() -> (screen: NSScreen, geometry: NotchGeometry)? {
+        for screen in NSScreen.screens {
+            if let geometry = NotchGeometry(
+                screenFrame: screen.frame, topInset: screen.safeAreaInsets.top,
+                leftAreaWidth: screen.auxiliaryTopLeftArea?.width,
+                rightAreaWidth: screen.auxiliaryTopRightArea?.width) {
+                return (screen, geometry)
+            }
+        }
+        if simulatesNotch, let screen = NSScreen.screens.first,
+           let geometry = NotchGeometry(screenFrame: screen.frame, topInset: 32, leftAreaWidth: nil, rightAreaWidth: nil) {
+            return (screen, geometry)
+        }
+        return nil
+    }
+}
+
 /// Never takes keyboard focus away from the app the user is working in.
 final class NotchPanel: NSPanel {
     override var canBecomeKey: Bool { false }
@@ -44,6 +66,7 @@ final class NotchController {
 
     private var monitors: [Any] = []
     private var pollTimer: Timer?
+    private var activeTimer: Timer?
     private var hoverTask: Task<Void, Never>?
 
     // Drag in progress in another app.
@@ -87,10 +110,13 @@ final class NotchController {
         panel.contentView = container
 
         observe(NSApplication.didChangeScreenParametersNotification) { $0.updateScreen() }
+        observe(NSApplication.didBecomeActiveNotification) { $0.watchPointerWhileActive() }
+        observe(NSApplication.didResignActiveNotification) { $0.stopWatchingPointer() }
         observe(NSMenu.didBeginTrackingNotification) { $0.isTrackingMenu = true }
         observe(NSMenu.didEndTrackingNotification) { $0.isTrackingMenu = false }
         updateScreen()
         trackWings()
+        if NSApp.isActive { watchPointerWhileActive() }
 
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseUp]
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
@@ -113,15 +139,9 @@ final class NotchController {
     private func updateScreen() {
         geometry = nil
         screen = nil
-        for candidate in NSScreen.screens {
-            if let found = NotchGeometry(
-                screenFrame: candidate.frame, topInset: candidate.safeAreaInsets.top,
-                leftAreaWidth: candidate.auxiliaryTopLeftArea?.width,
-                rightAreaWidth: candidate.auxiliaryTopRightArea?.width) {
-                geometry = found
-                screen = candidate
-                break
-            }
+        if let found = NotchedScreen.find() {
+            geometry = found.geometry
+            screen = found.screen
         }
         close()
         guard let geometry else {
@@ -151,6 +171,24 @@ final class NotchController {
         geometry?.contentFrame(size: model.contentSize(for: mode ?? model.mode)) ?? .zero
     }
 
+    // MARK: Pointer while NotchPal is active
+
+    /// The event monitor only sees events sent to other apps. While this app is
+    /// active, as it is after Settings was opened, look for the pointer instead.
+    private func watchPointerWhileActive() {
+        activeTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pointerMoved(NSEvent.mouseLocation) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        activeTimer = timer
+    }
+
+    private func stopWatchingPointer() {
+        activeTimer?.invalidate()
+        activeTimer = nil
+    }
+
     // MARK: Mouse events in other apps
 
     private func handle(_ type: NSEvent.EventType) {
@@ -178,7 +216,7 @@ final class NotchController {
     }
 
     private func pointerMoved(_ location: CGPoint) {
-        guard model.mode == .closed, settings.openOnHover else { return }
+        guard geometry != nil, model.mode == .closed, settings.openOnHover else { return }
         guard NotchGeometry.hitArea(contentFrame()).contains(location) else {
             hoverTask?.cancel()
             hoverTask = nil
