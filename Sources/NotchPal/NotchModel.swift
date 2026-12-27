@@ -5,11 +5,29 @@ import Observation
 
 /// The open notch shows one feature at a time.
 enum NotchTab: String, CaseIterable, Identifiable {
-    case music, files
+    case music, files, clipboard, notes, windows
 
     var id: Self { self }
-    var title: String { self == .music ? "Music" : "Files" }
-    var symbol: String { self == .music ? "music.note" : "tray.full" }
+
+    var title: String {
+        switch self {
+        case .music: return "Music"
+        case .files: return "Files"
+        case .clipboard: return "Clipboard"
+        case .notes: return "Notes"
+        case .windows: return "Windows"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .music: return "music.note"
+        case .files: return "tray.full"
+        case .clipboard: return "list.clipboard"
+        case .notes: return "note.text"
+        case .windows: return "macwindow.on.rectangle"
+        }
+    }
 }
 
 /// What the notch is currently showing.
@@ -18,7 +36,7 @@ enum NotchTab: String, CaseIterable, Identifiable {
 final class NotchModel {
     enum Mode: Equatable {
         case closed
-        /// Music or files.
+        /// One of the tabs.
         case open
         /// Layout picker, shown while a window is being dragged.
         case windows
@@ -33,6 +51,8 @@ final class NotchModel {
     var canMoveWindows = true
     /// Album cover beside the closed notch.
     var showsWings = false
+    /// Volume or brightness, for a moment after it changed.
+    var level: Level?
     /// Features that are turned on, and the one on show.
     var tabs = NotchTab.allCases
     var tab = NotchTab.music
@@ -41,10 +61,11 @@ final class NotchModel {
 
     static let bodyHeight: CGFloat = 156
     static let noteHeight: CGFloat = 36
-    /// Room on each side of the notch, enough for the tabs.
+    /// Room on each side of the notch, enough for all tabs.
     static let sideWidth: CGFloat = 156
 
-    var wingWidth: CGFloat { showsWings ? notchSize.height + 6 : 0 }
+    /// How far the closed notch reaches out on each side.
+    var wingWidth: CGFloat { level != nil ? 88 : showsWings ? notchSize.height + 6 : 0 }
 
     /// The same for every tab, so that nothing moves when switching.
     var openWidth: CGFloat { notchSize.width + 2 * Self.sideWidth }

@@ -18,30 +18,22 @@ struct ShelfItem: Identifiable, Equatable, Sendable {
 final class ShelfStore {
     private(set) var items: [ShelfItem] = []
     var selection: Set<UUID> = []
-    private(set) var runningConversions = 0
-    private(set) var message: Message?
     /// Whether the clipboard held a file or image when the notch was opened.
     private(set) var canPaste = false
 
-    struct Message: Equatable {
-        let text: String
-        let isError: Bool
-    }
-
-    @ObservationIgnored private var messageTask: Task<Void, Never>?
+    let settings: Preferences
+    @ObservationIgnored private let status: StatusCenter
     let converter = Converter()
     @ObservationIgnored private var isLoaded = false
     @ObservationIgnored private var isRefreshing = false
 
-    private nonisolated static let supportDirectory = FileManager.default
-        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("NotchPal")
-    private nonisolated static let storage = supportDirectory.appendingPathComponent("Shelf")
-    private nonisolated static let index = supportDirectory.appendingPathComponent("shelf.json")
+    private nonisolated static let storage = AppFolder.url.appendingPathComponent("Shelf")
+    private nonisolated static let index = AppFolder.url.appendingPathComponent("shelf.json")
 
-    init() {
+    init(settings: Preferences, status: StatusCenter) {
+        self.settings = settings
+        self.status = status
         try? FileManager.default.createDirectory(at: Self.storage, withIntermediateDirectories: true)
-        // Pasted images can be private.
-        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: Self.supportDirectory.path)
         Task { await load() }
     }
 
@@ -201,26 +193,30 @@ final class ShelfStore {
         ConversionCatalog.commonTargets(fileExtensions: targets.map(\.url.pathExtension), apps: converter.installedApps)
     }
 
+    /// Nil puts results next to the original.
+    private var resultDirectory: URL? {
+        settings.saveToDownloads ? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first : nil
+    }
+
     func convertTargets(to format: FileFormat) {
-        let chosen = targets
+        let chosen = targets, directory = resultDirectory
         guard !chosen.isEmpty else { return }
-        runningConversions += 1
         Task {
             var results: [URL] = []
             var failure: String?
             var note: String?
-            for item in chosen {
-                do {
-                    let output = try await converter.convert(item.url, to: format, fallbackDirectory: Self.storage)
-                    results.append(output.url)
-                    note = note ?? output.note
-                } catch {
-                    failure = failure ?? "\(item.url.lastPathComponent): \(error.localizedDescription)"
+            await status.perform("Converting…", on: .files) {
+                for item in chosen {
+                    do {
+                        let output = try await converter.convert(item.url, to: format, directory: directory, fallbackDirectory: Self.storage)
+                        results.append(output.url)
+                        note = note ?? output.note
+                    } catch {
+                        failure = failure ?? "\(item.url.lastPathComponent): \(error.localizedDescription)"
+                    }
                 }
             }
-            runningConversions -= 1
-            add(results)
-            selection = Set(items.filter { item in results.contains { $0.path == item.url.path } }.map(\.id))
+            addAndSelect(results)
             if let failure {
                 show(failure, isError: true)
             } else {
@@ -229,16 +225,65 @@ final class ShelfStore {
         }
     }
 
-    // MARK: State
+    private func addAndSelect(_ results: [URL]) {
+        add(results)
+        selection = Set(items.filter { item in results.contains { $0.path == item.url.path } }.map(\.id))
+    }
 
-    private func show(_ text: String, isError: Bool = false) {
-        message = Message(text: text, isError: isError)
-        messageTask?.cancel()
-        messageTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(isError ? 10 : 5))
-            if !Task.isCancelled { self?.message = nil }
+    // MARK: Merging and reading text
+
+    var canMerge: Bool {
+        let targets = targets
+        return settings.mergePDFs && targets.count > 1 && targets.allSatisfy { FileKind(fileExtension: $0.url.pathExtension) == .pdf }
+    }
+
+    func mergeTargets() {
+        guard canMerge else { return }
+        var urls = targets.map(\.url)
+        // The way Finder sorts names, so that "10" comes after "9".
+        if settings.mergeByName { urls.sort { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending } }
+        let (inputs, directory) = (urls, resultDirectory)
+        Task {
+            do {
+                let output = try await status.perform("Merging…", on: .files) {
+                    await Result { try await converter.merge(inputs, directory: directory, fallbackDirectory: Self.storage) }
+                }.get()
+                addAndSelect([output])
+                show("Merged \(inputs.count) PDFs into \(output.lastPathComponent)")
+            } catch { show(error.localizedDescription, isError: true) }
         }
     }
+
+    var canCopyText: Bool {
+        let targets = targets
+        return settings.copyTextFromImages && !targets.isEmpty && targets.allSatisfy { FileKind(fileExtension: $0.url.pathExtension) == .image }
+    }
+
+    func copyTextOfTargets() {
+        guard canCopyText else { return }
+        let chosen = targets, keepsLines = settings.keepLineBreaks
+        Task {
+            var texts: [String] = []
+            var failure: String?
+            await status.perform("Reading text…", on: .files) {
+                for item in chosen {
+                    do { texts.append(try await converter.readText(in: item.url, keepsLines: keepsLines)) } catch {
+                        failure = failure ?? "\(item.url.lastPathComponent): \(error.localizedDescription)"
+                    }
+                }
+            }
+            if !texts.isEmpty {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(texts.joined(separator: "\n\n"), forType: .string)
+                canPaste = false
+            }
+            if let failure { show(failure, isError: true) } else { show("Copied the text of \(Self.count(chosen.map(\.url)))") }
+        }
+    }
+
+    // MARK: State
+
+    private func show(_ text: String, isError: Bool = false) { status.show(text, on: .files, isError: isError) }
 
     private static func count(_ urls: [URL]) -> String {
         urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) files"
@@ -309,5 +354,11 @@ final class ShelfStore {
         items.insert(contentsOf: loaded.filter { !added.contains($0.url.path) }, at: 0)
         isLoaded = true
         if !added.isEmpty { save() }
+    }
+}
+
+private extension Result where Failure == Error {
+    init(_ body: () async throws -> Success) async {
+        do { self = .success(try await body()) } catch { self = .failure(error) }
     }
 }

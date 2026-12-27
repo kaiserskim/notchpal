@@ -17,7 +17,7 @@ struct NotchBackground: View {
     var body: some View {
         let isClosed = model.mode == .closed
         // Without wings the closed shape must hide completely behind the notch.
-        let shape = NotchShape(topRadius: isClosed ? (model.showsWings ? 5 : 0) : 10, bottomRadius: isClosed ? 10 : 28)
+        let shape = NotchShape(topRadius: isClosed ? (model.wingWidth > 0 ? 5 : 0) : 10, bottomRadius: isClosed ? 10 : 28)
         let height = model.contentSize(for: model.mode).height
         let notchPart = model.notchSize.height / height
         ZStack {

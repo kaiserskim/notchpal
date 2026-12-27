@@ -48,14 +48,13 @@ final class Converter {
         }
     }
 
-    /// Puts the result next to the original, or in `fallbackDirectory` if that
-    /// folder cannot be written to.
-    func convert(_ input: URL, to format: FileFormat, fallbackDirectory: URL) async throws -> Output {
+    /// Puts the result into `directory`, or next to the original without one.
+    /// If that folder cannot be written to it goes into `fallbackDirectory`.
+    func convert(_ input: URL, to format: FileFormat, directory: URL? = nil, fallbackDirectory: URL) async throws -> Output {
         guard let kind = FileKind(fileExtension: input.pathExtension) else {
             throw ToolError("This kind of file cannot be converted.")
         }
-        let work = FileManager.default.temporaryDirectory.appendingPathComponent(Self.workPrefix + UUID().uuidString)
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let work = try Self.makeWorkFolder()
         defer { try? FileManager.default.removeItem(at: work) }
 
         let name = input.deletingPathExtension().lastPathComponent
@@ -64,9 +63,9 @@ final class Converter {
 
         switch kind {
         case .image:
-            try await runHelper(input, to: format, output: output, work: work, timeout: 300)
+            try await runHelper(.convert(format), [input], output: output, work: work, timeout: 300)
         case .pdf:
-            try await runHelper(input, to: format, output: output, work: work, timeout: 1800)
+            try await runHelper(.convert(format), [input], output: output, work: work, timeout: 1800)
             let folder = PDFConversion.folder(for: output, format: format)
             if FileManager.default.fileExists(atPath: folder.path) { output = folder }
         case .document where format != .pdf:
@@ -80,14 +79,43 @@ final class Converter {
             }
             try await run(command, work: work, timeout: 1800)
         case .video:
-            try await runHelper(input, to: format, output: output, work: work, timeout: 4 * 3600)
+            try await runHelper(.convert(format), [input], output: output, work: work, timeout: 4 * 3600)
         }
 
-        guard FileManager.default.fileExists(atPath: output.path) else {
-            throw ToolError("The conversion produced no file.")
+        return Output(url: try Self.place(output, in: directory ?? input.deletingLastPathComponent(), or: fallbackDirectory), note: note)
+    }
+
+    /// Joins PDFs in the order given.
+    func merge(_ inputs: [URL], directory: URL? = nil, fallbackDirectory: URL) async throws -> URL {
+        guard let first = inputs.first, inputs.count <= ConversionHelper.maximumInputs else {
+            throw ToolError("At most \(ConversionHelper.maximumInputs) PDFs can be merged at a time.")
         }
-        let result = (try? FileNaming.place(output, in: input.deletingLastPathComponent(), move: true))
-        return Output(url: try result ?? FileNaming.place(output, in: fallbackDirectory, move: true), note: note)
+        let work = try Self.makeWorkFolder()
+        defer { try? FileManager.default.removeItem(at: work) }
+        let output = work.appendingPathComponent("Merged.pdf")
+        try await runHelper(.mergePDFs, inputs, output: output, work: work, timeout: 1800)
+        return try Self.place(output, in: directory ?? first.deletingLastPathComponent(), or: fallbackDirectory)
+    }
+
+    func readText(in image: URL, keepsLines: Bool) async throws -> String {
+        let work = try Self.makeWorkFolder()
+        defer { try? FileManager.default.removeItem(at: work) }
+        let output = work.appendingPathComponent("text.txt")
+        try await runHelper(.readText(keepsLines: keepsLines), [image], output: output, work: work, timeout: 120)
+        let reader = try FileHandle(forReadingFrom: output)
+        defer { try? reader.close() }
+        return String(decoding: try reader.read(upToCount: 1 << 20) ?? Data(), as: UTF8.self)
+    }
+
+    private static func makeWorkFolder() throws -> URL {
+        let work = FileManager.default.temporaryDirectory.appendingPathComponent(workPrefix + UUID().uuidString)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return work
+    }
+
+    private static func place(_ output: URL, in directory: URL, or fallback: URL) throws -> URL {
+        guard FileManager.default.fileExists(atPath: output.path) else { throw ToolError("The conversion produced no file.") }
+        return try (try? FileNaming.place(output, in: directory, move: true)) ?? FileNaming.place(output, in: fallback, move: true)
     }
 
     /// Conversions give way to whatever else the Mac is doing.
@@ -95,8 +123,8 @@ final class Converter {
         try await ToolRunner.run(command.sandboxed(writingTo: work), timeout: timeout, priority: .utility)
     }
 
-    private func runHelper(_ input: URL, to format: FileFormat, output: URL, work: URL, timeout: TimeInterval) async throws {
-        let command = ConversionHelper(format: format, input: input, output: output).command(executable: helper)
+    private func runHelper(_ job: ConversionHelper.Job, _ inputs: [URL], output: URL, work: URL, timeout: TimeInterval) async throws {
+        let command = ConversionHelper(job, inputs: inputs, output: output).command(executable: helper)
         do {
             try await run(command, work: work, timeout: timeout)
         } catch let error as ToolError where !error.isTimeout {
@@ -135,7 +163,7 @@ final class Converter {
         guard kind == .document else {
             throw lastError ?? ToolError("Install LibreOffice, or the matching Apple app, to convert this file.")
         }
-        try await runHelper(input, to: .pdf, output: output, work: work, timeout: 600)
+        try await runHelper(.convert(.pdf), [input], output: output, work: work, timeout: 600)
         return Self.isOffice(input)
             ? "No images or headers. Install Pages or LibreOffice to keep them."
             : nil
@@ -199,7 +227,7 @@ enum DocumentPrinter {
 }
 
 enum ImageConversion {
-    static func convert(_ input: URL, to format: FileFormat, output: URL) throws {
+    static func load(_ input: URL) throws -> CGImage {
         guard let source = CGImageSourceCreateWithURL(input as CFURL, nil), CGImageSourceGetCount(source) > 0 else {
             throw ToolError("The image could not be read.")
         }
@@ -208,6 +236,11 @@ enum ImageConversion {
             throw ToolError("The image is too large to convert on this Mac.")
         }
         guard let image = uprightImage(source) else { throw ToolError("The image could not be decoded.") }
+        return image
+    }
+
+    static func convert(_ input: URL, to format: FileFormat, output: URL) throws {
+        let image = try load(input)
         if format == .pdf {
             let size = NSSize(width: image.width, height: image.height)
             guard let page = PDFPage(image: NSImage(cgImage: image, size: size)) else {
@@ -321,6 +354,29 @@ enum PDFConversion {
         }
         return isSinglePage ? output : folder
     }
+
+    /// Pages keep their size, rotation and annotations.
+    static func merge(_ inputs: [URL], output: URL) throws {
+        let result = PDFDocument()
+        // The pages still belong to these.
+        var documents: [PDFDocument] = []
+        for input in inputs {
+            guard let document = PDFDocument(url: input), !document.isLocked, document.pageCount > 0 else {
+                throw ToolError("“\(input.lastPathComponent)” is damaged or protected with a password.")
+            }
+            guard result.pageCount + document.pageCount <= maximumPages else {
+                throw ToolError("Together these PDFs have more than \(maximumPages) pages.")
+            }
+            documents.append(document)
+            for index in 0..<document.pageCount {
+                guard let page = document.page(at: index) else { throw ToolError("“\(input.lastPathComponent)” is damaged.") }
+                result.insert(page, at: result.pageCount)
+            }
+        }
+        guard result.write(to: output) else { throw ToolError("The PDF could not be written.") }
+    }
+
+    private static let maximumPages = 20_000
 
     /// More would be a page of over a meter on each side.
     private static let maximumPixels: CGFloat = 100_000_000

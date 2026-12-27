@@ -192,6 +192,86 @@ final class ConverterTests: XCTestCase {
         XCTAssertEqual(writer.status, .completed)
     }
 
+    // MARK: Merging and reading text
+
+    /// Pages with their number as text, in points.
+    private func makePDF(_ name: String, pages: [String], size: CGSize = CGSize(width: 200, height: 100)) throws -> URL {
+        let url = file(name)
+        var box = CGRect(origin: .zero, size: size)
+        let context = try XCTUnwrap(CGContext(url as CFURL, mediaBox: &box, nil))
+        for text in pages {
+            context.beginPDFPage(nil)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            (text as NSString).draw(at: CGPoint(x: 20, y: 40), withAttributes: [.font: NSFont.systemFont(ofSize: 20)])
+            NSGraphicsContext.restoreGraphicsState()
+            context.endPDFPage()
+        }
+        context.closePDF()
+        return url
+    }
+
+    func testMergeKeepsOrderSizeAndRotation() async throws {
+        let one = try makePDF("one.pdf", pages: ["alpha", "beta"]), two = try makePDF("two.pdf", pages: ["gamma"], size: CGSize(width: 300, height: 400))
+        let turned = try XCTUnwrap(PDFDocument(url: two))
+        turned.page(at: 0)?.rotation = 90
+        XCTAssertTrue(turned.write(to: two))
+        try Data("keep me".utf8).write(to: file("Merged.pdf"))
+        let result = try await converter().merge([two, one], fallbackDirectory: directory)
+        XCTAssertEqual(result.lastPathComponent, "Merged 2.pdf")
+        let merged = try XCTUnwrap(PDFDocument(url: result))
+        XCTAssertEqual((0..<merged.pageCount).map { merged.page(at: $0)?.string?.trimmingCharacters(in: .whitespacesAndNewlines) }, ["gamma", "alpha", "beta"])
+        XCTAssertEqual(merged.page(at: 0)?.rotation, 90)
+        XCTAssertEqual(merged.page(at: 0)?.bounds(for: .mediaBox).size, CGSize(width: 300, height: 400))
+        XCTAssertEqual(PDFDocument(url: one)?.pageCount, 2, "the originals stay as they are")
+    }
+
+    func testMergeNamesTheFileThatDoesNotWork() async throws {
+        let good = try makePDF("good.pdf", pages: ["x"]), bad = file("bad.pdf"), locked = file("locked.pdf")
+        try Data("%PDF-1.4 nonsense".utf8).write(to: bad)
+        XCTAssertTrue(PDFDocument(url: good)!.write(to: locked, withOptions: [.userPasswordOption: "a", .ownerPasswordOption: "b"]))
+        for file in [bad, locked] {
+            do {
+                _ = try await converter().merge([good, file], fallbackDirectory: directory)
+                XCTFail("\(file.lastPathComponent) should not have been merged")
+            } catch { XCTAssertTrue(error.localizedDescription.contains(file.lastPathComponent), error.localizedDescription) }
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file("Merged.pdf").path))
+    }
+
+    func testTextInAnImage() async throws {
+        let picture = file("receipt.png"), empty = file("empty.png")
+        let image = NSImage(size: NSSize(width: 900, height: 260), flipped: false) { bounds in
+            NSColor.white.set()
+            bounds.fill()
+            ("Invoice 2041\nTotal due: 319.50" as NSString)
+                .draw(in: bounds.insetBy(dx: 40, dy: 40), withAttributes: [.font: NSFont.systemFont(ofSize: 48), .foregroundColor: NSColor.black])
+            return true
+        }
+        try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(image.tiffRepresentation))?.representation(using: .png, properties: [:])).write(to: picture)
+        let lines = try await converter().readText(in: picture, keepsLines: true)
+        XCTAssertEqual(lines, "Invoice 2041\nTotal due: 319.50")
+        let text = try await converter().readText(in: picture, keepsLines: false)
+        XCTAssertEqual(text, "Invoice 2041 Total due: 319.50")
+        try ImageConversion.write(makeImage(), to: .png, output: empty)
+        do {
+            _ = try await converter().readText(in: empty, keepsLines: true)
+            XCTFail("there is no text in this image")
+        } catch { XCTAssertEqual(error.localizedDescription, "No text was found in this image.") }
+    }
+
+    func testHelperTakesOnlyWhatItKnows() {
+        let job = ConversionHelper(.mergePDFs, inputs: [file("a.pdf"), file("-b.pdf")], output: file("c.pdf"))
+        let command = job.command(executable: URL(fileURLWithPath: "/x"))
+        let parsed = ConversionHelper(arguments: ["/x"] + command.arguments)
+        XCTAssertEqual(parsed?.job, .mergePDFs)
+        XCTAssertEqual(parsed?.inputs, job.inputs)
+        XCTAssertEqual(parsed?.output, job.output)
+        for arguments in [["/x"], ["/x", "--convert-file"], ["/x", "--convert-file", "to-exe", "/a", "/b"], ["/x", "--convert-file", "merge-pdfs", "/a"]] {
+            XCTAssertNil(ConversionHelper(arguments: arguments))
+        }
+    }
+
     // MARK: Files that mean harm
 
     func testDamagedFilesAreReportedAndLeaveNothingBehind() async throws {

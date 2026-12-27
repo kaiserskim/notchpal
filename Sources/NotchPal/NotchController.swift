@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 enum NotchedScreen {
     /// Lets the app be developed and tested on a Mac without a notch.
-    private static let simulatesNotch = ProcessInfo.processInfo.environment["NOTCHPAL_SIMULATE_NOTCH"] == "1"
+    static let simulatesNotch = ProcessInfo.processInfo.environment["NOTCHPAL_SIMULATE_NOTCH"] == "1"
 
     static func find() -> (screen: NSScreen, geometry: NotchGeometry)? {
         for screen in NSScreen.screens {
@@ -25,9 +25,11 @@ enum NotchedScreen {
     }
 }
 
-/// Never takes keyboard focus away from the app the user is working in.
+/// Only takes the keyboard away from the app the user is working in while there
+/// is something to type in.
 final class NotchPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    var acceptsTyping = false
+    override var canBecomeKey: Bool { acceptsTyping }
     override var canBecomeMain: Bool { false }
 
     init() {
@@ -37,6 +39,8 @@ final class NotchPanel: NSPanel {
         hasShadow = false
         isMovable = false
         hidesOnDeactivate = false
+        // A click on a button is not enough, it has to be a text field.
+        becomesKeyOnlyIfNeeded = true
         isReleasedWhenClosed = false
         ignoresMouseEvents = true
         // This app is never the active one.
@@ -55,9 +59,8 @@ final class NotchPanel: NSPanel {
 @MainActor
 final class NotchController {
     private let model = NotchModel()
+    private let features: Features
     private let settings: Preferences
-    private let media: MediaController
-    private let shelf: ShelfStore
     private let openSettings: () -> Void
 
     private let panel = NotchPanel()
@@ -85,11 +88,11 @@ final class NotchController {
 
     var hasNotch: Bool { geometry != nil }
 
-    init(settings: Preferences, media: MediaController, shelf: ShelfStore, openSettings: @escaping () -> Void) {
-        self.settings = settings
-        self.media = media
-        self.shelf = shelf
+    init(features: Features, openSettings: @escaping () -> Void) {
+        self.features = features
+        settings = features.settings
         self.openSettings = openSettings
+        features.levels.hasNotch = { [weak self] in self?.hasNotch == true }
     }
 
     func start() {
@@ -101,10 +104,10 @@ final class NotchController {
         container.onDrop = { [weak self] pasteboard in
             guard let self, self.settings.showFiles else { return false }
             self.openedByDrag = false
-            return self.shelf.add(from: pasteboard)
+            return self.features.shelf.add(from: pasteboard)
         }
-        let root = RootView(model: model, media: media, shelf: shelf, selectTab: { [settings] tab in
-            settings.selectedTab = tab
+        let root = RootView(model: model, features: features, close: { [weak self] in
+            self?.close()
         }, openSettings: { [weak self] in
             self?.close()
             self?.openSettings()
@@ -165,22 +168,67 @@ final class NotchController {
         panel.orderFrontRegardless()
     }
 
-    /// Keeps the size of the notch in step with what there is to show.
+    /// Keeps the notch in step with what there is to show.
     private func trackContent() {
-        let (wings, tabs, selected, hasNote) = withObservationTracking {
-            (settings.showMusic && settings.showMusicInNotch && media.nowPlaying?.isPlaying == true,
-             NotchTab.allCases.filter { $0 == .music ? settings.showMusic : settings.showFiles },
-             settings.selectedTab,
-             (shelf.message != nil || shelf.runningConversions > 0))
-        } onChange: { [weak self] in
+        apply(withObservationTracking { content() } onChange: { [weak self] in
             Task { @MainActor in self?.trackContent() }
+        })
+    }
+
+    private struct Content {
+        let wings: Bool
+        let tabs: [NotchTab]
+        let tab: NotchTab
+        let level: Level?
+        let note: Bool
+        let isRenaming: Bool
+    }
+
+    private func content() -> Content {
+        let tabs = settings.tabs
+        let tab = tabs.contains(settings.selectedTab) ? settings.selectedTab : tabs.first ?? settings.selectedTab
+        return Content(
+            wings: settings.showMusic && settings.showMusicInNotch && features.media.nowPlaying?.isPlaying == true,
+            tabs: tabs, tab: tab, level: features.levels.level, note: features.status.isShown(on: tab),
+            isRenaming: features.arrangements.renaming != nil)
+    }
+
+    private func apply(_ content: Content) {
+        if model.showsWings != content.wings { model.showsWings = content.wings }
+        if model.level != content.level {
+            // Only coming and going moves the notch, not every step in between.
+            let isStep = (model.level == nil) == (content.level == nil)
+            withAnimation(isStep ? nil : .spring(response: 0.3, dampingFraction: 0.85)) { model.level = content.level }
         }
-        if model.showsWings != wings { model.showsWings = wings }
-        if model.tabs != tabs { model.tabs = tabs }
-        let tab = tabs.contains(selected) ? selected : tabs.first ?? selected
-        if model.tab != tab { model.tab = tab }
-        let note = hasNote && tab == .files
-        if model.showsNote != note { model.showsNote = note }
+        if model.tabs != content.tabs { model.tabs = content.tabs }
+        if model.tab != content.tab { model.tab = content.tab }
+        if model.showsNote != content.note { model.showsNote = content.note }
+        updateTyping(content.tab == .notes || (content.tab == .windows && content.isRenaming))
+        if content.tabs.isEmpty, model.mode == .open { close() }
+    }
+
+    // MARK: Typing
+
+    private var isTyping: Bool { panel.isKeyWindow }
+
+    private func updateTyping(_ isWanted: Bool) {
+        let isWanted = isWanted && model.mode == .open
+        guard panel.acceptsTyping != isWanted else { return }
+        panel.acceptsTyping = isWanted
+        if !isWanted {
+            returnKeyboard()
+        } else if model.tab == .windows {
+            // Renaming was asked for, so there is no need to click the name again.
+            panel.makeKey()
+        }
+    }
+
+    /// Gives the keyboard back to the window that had it before.
+    private func returnKeyboard() {
+        guard panel.isKeyWindow else { return }
+        panel.makeFirstResponder(nil)
+        panel.orderOut(nil)
+        panel.orderFrontRegardless()
     }
 
     private func contentFrame(_ mode: NotchModel.Mode? = nil) -> CGRect {
@@ -221,7 +269,7 @@ final class NotchController {
             dragPasteboardCount = NSPasteboard(name: .drag).changeCount
             // Before the drag moves it, because this is the frame to go back to.
             draggedWindow = settings.windowSnapping ? windows.window(at: location) : nil
-            if model.mode == .closed, settings.hasNotchContent, NotchGeometry.hitArea(contentFrame()).contains(location) { open(byDrag: false) }
+            if model.mode == .closed, !model.tabs.isEmpty, NotchGeometry.hitArea(contentFrame()).contains(location) { open(byDrag: false) }
         case .leftMouseDragged:
             pointerDragged(location)
         case .leftMouseUp:
@@ -233,7 +281,7 @@ final class NotchController {
     }
 
     private func pointerMoved(_ location: CGPoint) {
-        guard geometry != nil, model.mode == .closed, settings.openOnHover, settings.hasNotchContent else { return }
+        guard geometry != nil, model.mode == .closed, settings.openOnHover, !model.tabs.isEmpty else { return }
         guard NotchGeometry.hitArea(contentFrame()).contains(location) else {
             hoverTask?.cancel()
             hoverTask = nil
@@ -242,7 +290,7 @@ final class NotchController {
         guard hoverTask == nil else { return }
         // A short delay so that crossing the menu bar does not open the notch.
         hoverTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(120))
+            try? await Task.sleep(for: .seconds(self?.settings.hoverDelay ?? 0))
             guard !Task.isCancelled, let self else { return }
             self.hoverTask = nil
             if self.model.mode == .closed,
@@ -289,7 +337,7 @@ final class NotchController {
         guard layout != model.hoveredLayout else { return }
         model.hoveredLayout = layout
         if let layout, let target = targetFrame(for: layout) {
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            if settings.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
             preview.show(ScreenSpace.flip(target, primaryHeight: WindowMover.primaryHeight), below: panel)
         } else {
             preview.hide()
@@ -325,13 +373,17 @@ final class NotchController {
         hoverTask?.cancel()
         hoverTask = nil
         openedByDrag = byDrag
-        if byDrag { settings.selectedTab = .files }
+        if byDrag { settings.selectedTab = .files } else if let tab = settings.openingTab { settings.selectedTab = tab }
         pressBeganInside = false
         wasPressed = NSEvent.pressedMouseButtons != 0
         outsideSince = nil
-        shelf.refresh()
+        features.shelf.refresh()
+        features.notes.tidy()
+        features.arrangements.refresh()
+        features.levels.updateTap()
         setMode(.open)
-        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        apply(content())
+        if settings.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now) }
 
         // Polling only while open is simpler and more reliable than tracking
         // areas, which a panel that never becomes key does not always get.
@@ -358,6 +410,7 @@ final class NotchController {
         model.isDropTarget = false
         if mode != .open { panel.ignoresMouseEvents = true }
         withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { model.mode = mode }
+        if mode != .open { updateTyping(false) }
     }
 
     private func poll() {
@@ -366,14 +419,18 @@ final class NotchController {
         let inside = NotchGeometry.hitArea(contentFrame(), side: openedByDrag ? 24 : 6, below: openedByDrag ? 24 : 6)
             .contains(location)
         let pressed = NSEvent.pressedMouseButtons != 0
-        if pressed && !wasPressed { pressBeganInside = inside }
+        if pressed && !wasPressed {
+            pressBeganInside = inside
+            // While typing the pointer may be anywhere, until it is used elsewhere.
+            if isTyping && !inside && !isTrackingMenu { return close() }
+        }
         wasPressed = pressed
 
         // Let clicks beside the visible content reach whatever is behind it.
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
 
         // Stay open during a menu, or while dragging a file out or scrubbing.
-        if inside || isTrackingMenu || (pressed && pressBeganInside) {
+        if inside || isTyping || isTrackingMenu || (pressed && pressBeganInside) {
             outsideSince = nil
         } else if let since = outsideSince {
             if Date().timeIntervalSince(since) > 0.3 { close() }

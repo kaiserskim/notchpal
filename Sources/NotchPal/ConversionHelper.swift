@@ -6,27 +6,42 @@ import NotchPalCore
 /// bring down the app or use its permission to control windows, a long document
 /// does not freeze it, and the memory needed is gone afterwards.
 struct ConversionHelper {
+    enum Job: Equatable {
+        case convert(FileFormat)
+        /// Several PDFs into one.
+        case mergePDFs
+        /// The text in a picture, into a text file.
+        case readText(keepsLines: Bool)
+
+        fileprivate static let names: [(name: String, job: Job)] = [
+            ("merge-pdfs", .mergePDFs), ("read-lines", .readText(keepsLines: true)), ("read-text", .readText(keepsLines: false)),
+        ] + FileFormat.allCases.map { ("to-" + $0.rawValue, .convert($0)) }
+    }
+
     private static let flag = "--convert-file"
     private static let errorPrefix = "NotchPal error: "
+    static let maximumInputs = 500
 
-    let format: FileFormat
-    let input: URL
+    let job: Job
+    let inputs: [URL]
     let output: URL
 
-    init(format: FileFormat, input: URL, output: URL) {
-        self.format = format
-        self.input = input
+    init(_ job: Job, inputs: [URL], output: URL) {
+        self.job = job
+        self.inputs = inputs
         self.output = output
     }
 
     /// Nil if the app was started normally.
     init?(arguments: [String]) {
-        guard arguments.count == 5, arguments[1] == Self.flag, let format = FileFormat(rawValue: arguments[2]) else { return nil }
-        self.init(format: format, input: URL(fileURLWithPath: arguments[3]), output: URL(fileURLWithPath: arguments[4]))
+        guard arguments.count >= 5, arguments[1] == Self.flag,
+              let job = Job.names.first(where: { $0.name == arguments[2] })?.job else { return nil }
+        self.init(job, inputs: arguments[4...].map { URL(fileURLWithPath: $0) }, output: URL(fileURLWithPath: arguments[3]))
     }
 
     func command(executable: URL) -> ToolCommand {
-        ToolCommand(executable: executable.path, arguments: [Self.flag, format.rawValue, input.path, output.path])
+        let name = Job.names.first { $0.job == job }?.name ?? ""
+        return ToolCommand(executable: executable.path, arguments: [Self.flag, name, output.path] + inputs.map(\.path))
     }
 
     /// The message for the user among everything the system frameworks print.
@@ -37,7 +52,13 @@ struct ConversionHelper {
     @MainActor
     func run() -> Never {
         do {
-            try convert()
+            switch job {
+            case .convert(let format): try convert(inputs[0], to: format)
+            case .mergePDFs: try PDFConversion.merge(inputs, output: output)
+            case .readText(let keepsLines):
+                let text = try TextRecognition.read(inputs[0], keepsLines: keepsLines)
+                try text.write(to: output, atomically: true, encoding: .utf8)
+            }
             exit(EXIT_SUCCESS)
         } catch {
             FileHandle.standardError.write(Data("\n\(Self.errorPrefix)\(error.localizedDescription)\n".utf8))
@@ -46,7 +67,7 @@ struct ConversionHelper {
     }
 
     @MainActor
-    private func convert() throws {
+    private func convert(_ input: URL, to format: FileFormat) throws {
         switch FileKind(fileExtension: input.pathExtension) {
         case .image:
             try ImageConversion.convert(input, to: format, output: output)
@@ -57,7 +78,7 @@ struct ConversionHelper {
             NSApplication.shared.setActivationPolicy(.prohibited)
             try DocumentPrinter.writePDF(of: input, to: output)
         case .video:
-            let (input, output, format) = (input, output, format)
+            let output = output
             let finished = DispatchSemaphore(value: 0)
             let result = ResultBox()
             Task.detached {

@@ -81,12 +81,12 @@ final class WindowMover {
             // Let the app finish handling the end of the drag first.
             try? await Task.sleep(for: .milliseconds(60))
             guard let element = axWindow(for: window) else { return }
-            let result = apply(target, to: element, pid: window.pid, visible: visible)
+            let result = Self.apply(target, to: element, pid: window.pid, visible: visible)
             snappedSizes[window.id] = result?.size
             // macOS may run its own edge tiling on the same drop. Have the last word.
             try? await Task.sleep(for: .milliseconds(350))
             if let result, let now = Self.frame(of: element), !Self.matches(result, now) {
-                _ = apply(target, to: element, pid: window.pid, visible: visible)
+                _ = Self.apply(target, to: element, pid: window.pid, visible: visible)
             }
         }
     }
@@ -100,18 +100,14 @@ final class WindowMover {
 
     private func axWindow(for window: WindowInfo) -> AXUIElement? {
         guard let frame = currentInfo(of: window)?.frame else { return nil }
-        let app = AXUIElementCreateApplication(window.pid)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
-              let elements = value as? [AXUIElement] else { return nil }
         // There is no public API from a window number to an AX element, so match by frame.
-        return elements.first { element in
+        return Self.elements(of: window.pid).first { element in
             Self.frame(of: element).map { Self.matches($0, frame) } ?? false
         }
     }
 
     /// Returns the frame the window ended up with.
-    private func apply(_ target: CGRect, to element: AXUIElement, pid: pid_t, visible: CGRect) -> CGRect? {
+    private nonisolated static func apply(_ target: CGRect, to element: AXUIElement, pid: pid_t, visible: CGRect) -> CGRect? {
         // Apps animate (and mangle) frame changes while this is on.
         let app = AXUIElementCreateApplication(pid)
         let enhancedUI = "AXEnhancedUserInterface" as CFString
@@ -122,21 +118,28 @@ final class WindowMover {
 
         // Size is set twice because it is limited by the screen the window is on
         // before the move, and by the space below it.
-        Self.setSize(target.size, of: element)
-        Self.setPosition(target.origin, of: element)
-        Self.setSize(target.size, of: element)
-        guard let actual = Self.frame(of: element) else { return nil }
+        setSize(target.size, of: element)
+        setPosition(target.origin, of: element)
+        setSize(target.size, of: element)
+        guard let actual = frame(of: element) else { return nil }
         let origin = SnapLayout.keepOnScreen(origin: target.origin, actualSize: actual.size, visible: visible)
-        if origin != actual.origin { Self.setPosition(origin, of: element) }
-        return Self.frame(of: element)
+        if origin != actual.origin { setPosition(origin, of: element) }
+        return frame(of: element)
     }
 
-    private static func matches(_ a: CGRect, _ b: CGRect) -> Bool {
+    private nonisolated static func elements(of pid: pid_t) -> [AXUIElement] {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute as CFString, &value) == .success
+        else { return [] }
+        return value as? [AXUIElement] ?? []
+    }
+
+    private nonisolated static func matches(_ a: CGRect, _ b: CGRect) -> Bool {
         abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2
             && abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
     }
 
-    private static func frame(of element: AXUIElement) -> CGRect? {
+    private nonisolated static func frame(of element: AXUIElement) -> CGRect? {
         var positionValue: CFTypeRef?
         var sizeValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionValue) == .success,
@@ -150,16 +153,137 @@ final class WindowMover {
         return CGRect(origin: origin, size: size)
     }
 
-    private static func setPosition(_ point: CGPoint, of element: AXUIElement) {
+    private nonisolated static func setPosition(_ point: CGPoint, of element: AXUIElement) {
         var point = point
         guard let value = AXValueCreate(.cgPoint, &point) else { return }
         AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
     }
 
-    private static func setSize(_ size: CGSize, of element: AXUIElement) {
+    private nonisolated static func setSize(_ size: CGSize, of element: AXUIElement) {
         var size = size
         guard let value = AXValueCreate(.cgSize, &size) else { return }
         AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value)
+    }
+}
+
+// MARK: Arrangements
+
+extension WindowMover {
+    struct Display: Sendable {
+        let id: String
+        /// Top-left origin, like windows.
+        let frame: CGRect
+        let visible: CGRect
+    }
+
+    static func displays() -> [Display] {
+        NSScreen.screens.map { screen in
+            let number = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+            // Stays the same when displays are unplugged and plugged in again.
+            let uuid = CGDisplayCreateUUIDFromDisplayID(number)?.takeRetainedValue()
+            return Display(id: uuid.flatMap { CFUUIDCreateString(nil, $0) as String? } ?? "",
+                           frame: ScreenSpace.flip(screen.frame, primaryHeight: primaryHeight),
+                           visible: ScreenSpace.flip(screen.visibleFrame, primaryHeight: primaryHeight))
+        }
+    }
+
+    /// Windows on screen right now, front to back, with the names of their apps.
+    static func currentWindows() -> [(name: String, window: WindowArrangement.Window)] {
+        let displays = displays()
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        var apps: [pid_t: NSRunningApplication?] = [:]
+        return (list as? [[String: Any]] ?? []).compactMap { entry in
+            guard (entry[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  ((entry[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0,
+                  let info = info(entry), info.pid != ProcessInfo.processInfo.processIdentifier,
+                  // Smaller ones are not documents but helpers of some kind.
+                  info.frame.width >= 100, info.frame.height >= 80 else { return nil }
+            let app = apps[info.pid] ?? NSRunningApplication(processIdentifier: info.pid)
+            apps[info.pid] = .some(app)
+            guard let app, app.activationPolicy == .regular, let identifier = app.bundleIdentifier,
+                  let display = display(showing: info.frame, displays) else { return nil }
+            return (app.localizedName ?? identifier,
+                    WindowArrangement.Window(app: identifier, display: display.id, frame: info.frame, in: display.visible))
+        }
+    }
+
+    private static func display(showing frame: CGRect, _ displays: [Display]) -> Display? {
+        func area(_ display: Display) -> CGFloat {
+            let shared = display.frame.intersection(frame)
+            return shared.isNull ? 0 : shared.width * shared.height
+        }
+        return displays.max { area($0) < area($1) }.flatMap { area($0) > 0 ? $0 : nil }
+    }
+
+    struct ArrangementResult: Sendable {
+        var moved = 0
+        /// Apps that were not running or had no window.
+        var missing: [String] = []
+    }
+
+    static func apply(_ arrangement: WindowArrangement, launchingApps: Bool) async -> ArrangementResult {
+        let displays = displays()
+        guard let main = displays.first else { return ArrangementResult() }
+        var result = ArrangementResult()
+        var identifiers: [String] = []
+        for window in arrangement.windows where !identifiers.contains(window.app) { identifiers.append(window.app) }
+        // From back to front, so that the order is right in the end.
+        for identifier in identifiers.reversed() {
+            let targets = arrangement.windows.filter { $0.app == identifier }.map { window in
+                let display = displays.first { $0.id == window.display } ?? main
+                return (frame: window.frame(in: display.visible), visible: display.visible)
+            }
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier)
+            var app = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first
+            let isLaunching = app == nil && launchingApps
+            if isLaunching, let url {
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.activates = false
+                app = try? await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+            }
+            var moved = 0
+            if let app {
+                if app.isHidden { app.unhide() }
+                let pid = app.processIdentifier
+                // Off the main thread, because every app gets a second to answer.
+                moved = await Task.detached(priority: .userInitiated) {
+                    await arrange(pid: pid, targets: targets, patience: isLaunching ? 10 : 0)
+                }.value
+            }
+            result.moved += moved
+            if moved == 0 {
+                result.missing.append(app?.localizedName ?? url?.deletingPathExtension().lastPathComponent ?? identifier)
+            }
+        }
+        return result
+    }
+
+    /// Returns how many windows were put in place.
+    private nonisolated static func arrange(pid: pid_t, targets: [(frame: CGRect, visible: CGRect)], patience: Int) async -> Int {
+        var windows: [(element: AXUIElement, frame: CGRect, isMinimized: Bool)] = []
+        for attempt in 0...(patience * 2) {
+            if attempt > 0 { try? await Task.sleep(for: .milliseconds(500)) }
+            windows = elements(of: pid).compactMap { element in
+                var value: CFTypeRef?
+                AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &value)
+                guard value as? String == kAXStandardWindowSubrole as String, let frame = frame(of: element) else { return nil }
+                value = nil
+                AXUIElementCopyAttributeValue(element, kAXMinimizedAttribute as CFString, &value)
+                return (element, frame, value as? Bool == true)
+            }
+            if !windows.isEmpty { break }
+        }
+        // Windows in the Dock are only taken out if there are not enough others.
+        let open = windows.filter { !$0.isMinimized }
+        let used = open.count >= targets.count ? open : open + windows.filter(\.isMinimized).prefix(targets.count - open.count)
+        var moved = 0
+        for pair in WindowArrangement.match(used.map(\.frame), to: targets.map(\.frame)).sorted(by: { $0.target > $1.target }) {
+            let window = used[pair.window], target = targets[pair.target]
+            if window.isMinimized { AXUIElementSetAttributeValue(window.element, kAXMinimizedAttribute as CFString, kCFBooleanFalse) }
+            if apply(target.frame, to: window.element, pid: pid, visible: target.visible) != nil { moved += 1 }
+            AXUIElementPerformAction(window.element, kAXRaiseAction as CFString)
+        }
+        return moved
     }
 }
 

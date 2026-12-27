@@ -29,12 +29,13 @@ jobs:
           path: build/NotchPal.zip
 
   ui:
-    name: Drive the app on ${{ matrix.os }}
+    name: Drive the app on ${{ matrix.os }} (${{ matrix.suite }})
     needs: app
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, macos-26]
+        suite: [basics, features, settings]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -47,7 +48,9 @@ jobs:
           path: build
       - run: ditto -x -k build/NotchPal.zip build
       - name: Drive the app
-        run: Tests/UI/run.sh
+        run: Tests/UI/run.sh "$SUITE"
+        env:
+          SUITE: ${{ matrix.suite }}
       - name: Print screenshots
         if: always()
         run: |
@@ -58,5 +61,5 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: screenshots-${{ matrix.os }}
+          name: screenshots-${{ matrix.os }}-${{ matrix.suite }}
           path: build/screenshots

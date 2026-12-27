@@ -1,0 +1,322 @@
+import AppKit
+import ServiceManagement
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct GeneralPage: View {
+    @Bindable var settings: Preferences
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginError: String?
+
+    var body: some View {
+        Section("Notch") {
+            Picker("Open the notch by", selection: $settings.openOnHover) {
+                Text("Pointing at it").tag(true)
+                Text("Clicking it").tag(false)
+            }
+            if settings.openOnHover {
+                SliderRow("Delay", value: $settings.hoverDelay, in: 0...1, step: 0.1) { $0 < 0.05 ? "None" : String(format: "%.1f s", $0) }
+            }
+            Picker("Open it on", selection: $settings.openingTab) {
+                Text("The last tab").tag(NotchTab?.none)
+                Divider()
+                ForEach(settings.tabs) { Text($0.title).tag(NotchTab?.some($0)) }
+            }
+            Toggle("Haptic feedback", isOn: $settings.haptics)
+        }
+        Section {
+            TabList(settings: settings)
+        } header: {
+            Text("Tabs")
+        } footer: {
+            Text("Drag to change the order.").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        Section("NotchPal") {
+            Toggle(isOn: $settings.showMenuBarIcon) {
+                Text("Show in menu bar")
+                if !settings.showMenuBarIcon {
+                    Text("To get back here, open NotchPal again or use the gear in the notch.")
+                }
+            }
+            Toggle("Open at login", isOn: $launchAtLogin)
+                .onChange(of: launchAtLogin) { _, enabled in setLaunchAtLogin(enabled) }
+            if let loginError { Text(loginError).font(.caption).foregroundStyle(.orange) }
+            LabeledContent("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")") {
+                Button("Quit NotchPal") { NSApp.terminate(nil) }
+            }
+        }
+    }
+
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        guard enabled != (SMAppService.mainApp.status == .enabled) else { return }
+        do {
+            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            loginError = nil
+        } catch {
+            loginError = error.localizedDescription
+            launchAtLogin = !enabled
+        }
+    }
+}
+
+/// The tabs with their switches, in an order that can be changed.
+private struct TabList: View {
+    let settings: Preferences
+
+    var body: some View {
+        List {
+            ForEach(settings.tabOrder) { tab in
+                let isOn = Feature(tab).isOn
+                HStack(spacing: 8) {
+                    Image(systemName: tab.symbol).frame(width: 20)
+                    Text(tab.title)
+                    Spacer()
+                    Toggle(tab.title, isOn: Binding { settings[keyPath: isOn] } set: { settings[keyPath: isOn] = $0 })
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                    Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+                }
+                .frame(height: 22)
+                .contextMenu {
+                    Button("Move Up") { move(tab, by: -1) }.disabled(tab == settings.tabOrder.first)
+                    Button("Move Down") { move(tab, by: 1) }.disabled(tab == settings.tabOrder.last)
+                }
+            }
+            .onMove { settings.tabOrder.move(fromOffsets: $0, toOffset: $1) }
+        }
+        .listStyle(.plain)
+        .scrollDisabled(true)
+        .scrollContentBackground(.hidden)
+        .frame(height: CGFloat(settings.tabOrder.count) * 30 + 4)
+    }
+
+    private func move(_ tab: NotchTab, by offset: Int) {
+        guard let index = settings.tabOrder.firstIndex(of: tab), settings.tabOrder.indices.contains(index + offset) else { return }
+        settings.tabOrder.swapAt(index, index + offset)
+    }
+}
+
+struct MusicPage: View {
+    @Bindable var settings: Preferences
+
+    var body: some View {
+        Section { FeatureToggle(.music, settings) }
+        if settings.showMusic {
+            Section {
+                Toggle("Show the album cover beside the notch", isOn: $settings.showMusicInNotch)
+                Toggle("Tint the notch with the colors of the album", isOn: $settings.tintWithArtwork)
+            }
+        }
+    }
+}
+
+struct FilesPage: View {
+    @Bindable var settings: Preferences
+
+    var body: some View {
+        Section { FeatureToggle(.files, settings) }
+        if settings.showFiles {
+            Section {
+                Picker("Save new files", selection: $settings.saveToDownloads) {
+                    Text("Next to the original").tag(false)
+                    Text("In Downloads").tag(true)
+                }
+            }
+            Section {
+                Toggle(isOn: $settings.mergePDFs) {
+                    Text("Merge PDFs")
+                    Text("With two or more PDFs on the shelf")
+                }
+                if settings.mergePDFs {
+                    Picker("Put them in order", selection: $settings.mergeByName) {
+                        Text("As on the shelf").tag(false)
+                        Text("By name").tag(true)
+                    }
+                }
+            }
+            Section {
+                Toggle(isOn: $settings.copyTextFromImages) {
+                    Text("Copy text from images")
+                    Text("Recognized on this Mac")
+                }
+                if settings.copyTextFromImages { Toggle("Keep line breaks", isOn: $settings.keepLineBreaks) }
+            }
+        }
+    }
+}
+
+struct ClipboardPage: View {
+    @Bindable var settings: Preferences
+
+    var body: some View {
+        Section {
+            FeatureToggle(.clipboard, settings)
+        } footer: {
+            Text("Kept in memory only and gone when NotchPal quits. Passwords and anything else apps mark as private are skipped.")
+                .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        if settings.showClipboard {
+            Section {
+                Picker("Remember", selection: $settings.clipboardLimit) {
+                    ForEach(Preferences.clipboardLimits, id: \.self) { Text("\($0) items").tag($0) }
+                }
+                Picker("Forget them", selection: $settings.clipboardHours) {
+                    ForEach(Preferences.clipboardLifetimes, id: \.self) { hours in
+                        Text(hours == 0 ? "When NotchPal quits" : hours == 1 ? "After 1 hour" : "After \(hours) hours").tag(hours)
+                    }
+                }
+                Toggle("Forget everything when the screen locks", isOn: $settings.clearClipboardOnLock)
+                Toggle("Include images", isOn: $settings.clipboardImages)
+            }
+            Section {
+                ForEach(settings.ignoredApps, id: \.self) { identifier in
+                    let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier)
+                    LabeledContent {
+                        Button { settings.ignoredApps.removeAll { $0 == identifier } } label: { Image(systemName: "minus.circle.fill") }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Stop ignoring this app")
+                    } label: {
+                        HStack {
+                            AppIcon(identifier: identifier).frame(width: 18, height: 18)
+                            Text(url?.deletingPathExtension().lastPathComponent ?? identifier)
+                        }
+                    }
+                }
+                Button("Add App…", action: addApp)
+            } header: {
+                Text("Never remember what is copied in")
+            } footer: {
+                Text("Password managers are always left out.").font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func addApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = true
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.prompt = "Add"
+        guard panel.runModal() == .OK else { return }
+        for identifier in panel.urls.compactMap({ Bundle(url: $0)?.bundleIdentifier }) where !settings.ignoredApps.contains(identifier) {
+            settings.ignoredApps.append(identifier)
+        }
+    }
+}
+
+struct NotesPage: View {
+    @Bindable var settings: Preferences
+
+    var body: some View {
+        Section {
+            FeatureToggle(.notes, settings)
+        } footer: {
+            Text("Notes stay on this Mac, in a file only you can read.")
+                .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        if settings.showNotes {
+            Section {
+                Picker("Text size", selection: $settings.noteTextSize) {
+                    ForEach(Array(zip(Preferences.noteTextSizes, ["Small", "Medium", "Large"])), id: \.0) { Text($1).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Use a fixed-width font", isOn: $settings.noteMonospaced)
+            }
+        }
+    }
+}
+
+struct WindowsPage: View {
+    @Bindable var settings: Preferences
+
+    var body: some View {
+        if settings.showArrangements || settings.windowSnapping {
+            PermissionSection(text: "Needs permission to move windows")
+        }
+        Section {
+            FeatureToggle(.arrangements, settings)
+            if settings.showArrangements { Toggle("Open apps that are not running", isOn: $settings.launchApps) }
+        }
+        Section {
+            FeatureToggle(.layouts, settings)
+            if settings.windowSnapping {
+                Toggle("Show more layouts", isOn: $settings.showAllLayouts)
+                SliderRow("Space between windows", value: $settings.windowGap, in: 0...24, step: 1) { "\(Int($0)) pt" }
+            }
+        }
+    }
+}
+
+struct LevelsPage: View {
+    @Bindable var settings: Preferences
+
+    var body: some View {
+        Section { FeatureToggle(.levels, settings) }
+        if settings.showLevels {
+            PermissionSection(text: "Needs permission to show brightness and to replace the display of macOS")
+            Section {
+                Toggle("Volume", isOn: $settings.showVolume)
+                Toggle("Brightness", isOn: $settings.showBrightness)
+            }
+            Section {
+                Toggle(isOn: $settings.replaceSystemLevels) {
+                    Text("Replace the display of macOS")
+                    Text("Otherwise both are shown")
+                }
+                Picker("Show the level as", selection: $settings.levelAsNumber) {
+                    Text("Bar").tag(false)
+                    Text("Number").tag(true)
+                }
+                SliderRow("Show it for", value: $settings.levelSeconds, in: 1...4, step: 0.5) { String(format: "%.1f s", $0) }
+            }
+        }
+    }
+}
+
+/// Asks for the Accessibility permission as long as it is missing.
+private struct PermissionSection: View {
+    let text: String
+    @State private var isTrusted = WindowMover.isTrusted
+    private let refresh = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        // There is no public notification for this permission changing.
+        if !isTrusted {
+            Section {
+                LabeledContent {
+                    Button("Allow…") { WindowMover.requestAccess() }
+                } label: {
+                    Label(text, systemImage: "lock.fill")
+                }
+            }
+            .onReceive(refresh) { _ in isTrusted = WindowMover.isTrusted }
+        }
+    }
+}
+
+private struct SliderRow: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let format: (Double) -> String
+
+    init(_ title: String, value: Binding<Double>, in range: ClosedRange<Double>, step: Double, format: @escaping (Double) -> String) {
+        self.title = title
+        _value = value
+        self.range = range
+        self.step = step
+        self.format = format
+    }
+
+    var body: some View {
+        LabeledContent(title) {
+            // Steps are rounded here, because the slider would draw a mark for each.
+            Slider(value: Binding { value } set: { value = ($0 / step).rounded() * step }, in: range).frame(width: 130)
+                .accessibilityLabel(title)
+            Text(format(value)).monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+        }
+    }
+}
