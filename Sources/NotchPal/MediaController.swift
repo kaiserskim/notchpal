@@ -43,7 +43,9 @@ final class MediaController {
         launch()
         // Helpers live on if NotchPal was forced to quit. Launchd then becomes
         // their parent, which tells them from the one that was just started.
-        let leftover = "mediaremote-adapter[.]pl .* " + Self.streamArguments.joined(separator: " ")
+        // The full path leaves alone other apps that use the same helper.
+        guard let script = Self.baseArguments?.first else { return }
+        let leftover = NSRegularExpression.escapedPattern(for: script) + " .* " + Self.streamArguments.joined(separator: " ")
         Task { try? await ToolRunner.run(ToolCommand(executable: "/usr/bin/pkill", arguments: ["-P", "1", "-f", "--", leftover]), timeout: 10) }
     }
 
