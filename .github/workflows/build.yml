@@ -1,0 +1,37 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: swift test
+      - name: Build app
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export VERSION="${GITHUB_REF_NAME#v}"; fi
+          scripts/build-app.sh
+          ditto -c -k --keepParent build/NotchPal.app build/NotchPal.zip
+      - name: Check that the media helper loads
+        run: |
+          /usr/bin/perl build/NotchPal.app/Contents/Resources/mediaremote-adapter.pl \
+            "$PWD/build/NotchPal.app/Contents/Frameworks/MediaRemoteAdapter.framework" get
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NotchPal
+          path: build/NotchPal.zip
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" build/NotchPal.zip --generate-notes
