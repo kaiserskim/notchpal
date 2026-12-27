@@ -1,6 +1,6 @@
 # NotchPal
 
-A free, open source app that puts the MacBook notch to work.
+A free, open source app that puts the MacBook notch to work. It never goes online.
 
 - **Arrange windows.** Drag a window up to the notch and drop it on a layout: halves, thirds, quarters, centered, full screen, or back to its previous size. An outline shows where it will land.
 - **Control music.** Album cover, title, position and playback buttons for whatever is playing, including Spotify, Apple Music and browser tabs.
@@ -24,6 +24,16 @@ Notches are not all the same size. How many points they take up depends on the m
 
 The MacBook Pro of late 2026 has a floating Dynamic Island in place of the notch, which macOS uses itself. There NotchPal opens below the menu bar when you point at the island, leaves clicks and the display of what is playing to macOS, and shows nothing while it is closed.
 
+## Install
+
+1. Download `NotchPal.zip` from the [latest release](https://github.com/kaiserskim/notchpal/releases/latest) and double-click it.
+2. Move NotchPal to your Applications folder and open it. macOS blocks it, because it is not signed with a paid Apple developer account. Close the message.
+3. In System Settings › Privacy & Security, scroll down to the message about NotchPal and click **Open Anyway**.
+
+Only do this with a copy from this page. If you would rather not trust a download, build it yourself as described below.
+
+**Updating:** NotchPal cannot tell you about new versions, because it never goes online. Quit it, replace it with the new version, and allow it again as above. If moving windows or the volume and brightness keys stop working, remove NotchPal from System Settings › Privacy & Security › Accessibility and add it again.
+
 ## Build
 
 ```bash
@@ -41,8 +51,6 @@ Running the tests (`swift test`) needs the full Xcode. `Tests/UI` drives the fin
 ```bash
 open --env NOTCHPAL_SIMULATE_NOTCH=1 build/NotchPal.app
 ```
-
-Apps downloaded from CI or a release are not notarized, so macOS blocks them the first time. Allow NotchPal in System Settings › Privacy & Security › Open Anyway.
 
 ## Use
 
@@ -67,7 +75,7 @@ Apps downloaded from CI or a release are not notarized, so macOS blocks them the
 
 ### Permissions
 
-- **Accessibility** is needed to move other apps' windows, and to handle the volume and brightness keys. NotchPal only asks macOS for the special keys of the top row; what you type is never sent to it. Builds signed ad hoc, the default, lose this permission on every rebuild: remove NotchPal from the list in System Settings and add it again, or sign with your own certificate using `SIGN_IDENTITY="Apple Development: …" scripts/build-app.sh`.
+- **Accessibility** is needed to move other apps' windows, and to handle the volume and brightness keys. NotchPal only asks macOS for the special keys of the top row; what you type is never sent to it. Builds signed ad hoc, the default, lose this permission with every new version: remove NotchPal from the list in System Settings and add it again, or sign with your own certificate using `SIGN_IDENTITY="Apple Development: …" scripts/build-app.sh`.
 - **Automation** is asked for only if Pages, Numbers or Keynote is used for a conversion.
 
 ### Volume and brightness
@@ -95,7 +103,7 @@ Word to PDF is as good as the app doing it. NotchPal uses LibreOffice if it is i
 
 ## Privacy and security
 
-- NotchPal makes no network connections and collects nothing. Everything, including reading the text in images, happens on your Mac.
+- NotchPal makes no network connections and collects nothing. Every build is checked for code that could. Everything, including reading the text in images, happens on your Mac.
 - Clipboard history is kept in memory only and never written to disk. It is gone when NotchPal quits, when you turn it off, or after the time you choose. Whatever apps mark as private is skipped without being read, and so is anything copied in a password manager, in apps you pick, or on another device.
 - Notes and window arrangements are files in `~/Library/Application Support/NotchPal` that only your user account can read. They are not encrypted, so do not keep passwords in them. Arrangements hold apps and positions, not window titles.
 - Files are converted, merged and read in a separate process that has no network access and can write only to temporary folders; NotchPal then puts the result next to the original. A damaged or malicious file can make a conversion fail, not take down the notch. Pages, Numbers and Keynote are the exception: they do the export themselves, under their own rules.
