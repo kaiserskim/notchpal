@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Where the notch is, in AppKit global coordinates (origin bottom-left).
 public struct NotchGeometry: Equatable, Sendable {
