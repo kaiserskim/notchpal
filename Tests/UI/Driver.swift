@@ -106,7 +106,7 @@ func shelfCount() -> Int {
 // Layout constants, from NotchModel, SnapPicker and ShelfView
 let notchHeight: CGFloat = 32
 let contentLeft = midX - 330
-func toolbarButton(_ i: Int, media: Bool) -> CGPoint { CGPoint(x: contentLeft + (media ? 314 : 18) + 13 + CGFloat(i) * 30, y: 162) }
+func toolbarButton(_ i: Int, media: Bool) -> CGPoint { CGPoint(x: contentLeft + (media ? 314 : 18) + 13 + CGFloat(i) * 30, y: 161) }
 func openNotch() { move(CGPoint(x: midX, y: 60)); move(CGPoint(x: midX, y: 0)); pause(0.7); move(CGPoint(x: midX, y: 45)) }
 
 print("screen \(screen), \(ProcessInfo.processInfo.operatingSystemVersionString)")
@@ -121,6 +121,7 @@ move(away); pause(1)
 shot("01-first-launch", full: true)
 let settings = windows("NotchPal").first { $0.layer == 0 }
 check("settings window appears on first launch", settings != nil)
+if let f = settings?.frame { check("settings window is centered", abs(f.midX - midX) < 20, "\(f)") }
 if let f = settings?.frame { click(CGPoint(x: f.minX + 14, y: f.minY + 14)); pause(0.5) }
 check("settings window closes", !windows("NotchPal").contains { $0.layer == 0 })
 check("notch panel is on screen", windows("NotchPal").contains { $0.layer > 20 })
@@ -234,17 +235,30 @@ func commands() -> [String] { ((try? String(contentsOf: log, encoding: .utf8)) ?
 shot("15-wings")
 openNotch(); pause(0.8); shot("16-music")
 // Text column: 18 + 104 + 14 from the left, 162 wide. Buttons are 48 apart.
-let playX = contentLeft + 136 + 81, controlsY: CGFloat = 92
+let playX = contentLeft + 136 + 81, controlsY: CGFloat = 107
 click(CGPoint(x: playX, y: controlsY)); pause(1.5); shot("17-paused")
 check("play/pause reaches the player", commands().contains { ["toggle", "pause"].contains($0) }, "\(commands())")
 click(CGPoint(x: playX + 48, y: controlsY)); pause(1.5)
 check("next reaches the player", commands().contains("next"), "\(commands())")
 click(CGPoint(x: playX - 48, y: controlsY)); pause(1.5)
 check("previous reaches the player", commands().contains("previous"), "\(commands())")
-click(CGPoint(x: playX, y: 122)); pause(1.5)
+click(CGPoint(x: playX, y: 139)); pause(1.5)
 check("clicking the progress bar seeks", commands().contains { $0.hasPrefix("seek") }, "\(commands())")
 shot("18-after-seek")
 move(away); pause(1)
+func running() -> [NSRunningApplication] { NSRunningApplication.runningApplications(withBundleIdentifier: "app.notchpal.NotchPal") }
 check("still running", !NSRunningApplication.runningApplications(withBundleIdentifier: "app.notchpal.NotchPal").isEmpty)
+
+// 9. Quit and start again
+check("media helper is running", !shell("/usr/bin/pgrep", ["-f", "mediaremote-adapter.pl"]).isEmpty)
+let onShelf = shelfCount()
+running().first?.terminate(); pause(2)
+check("quits", running().isEmpty)
+check("media helper stops with the app", shell("/usr/bin/pgrep", ["-f", "mediaremote-adapter.pl"]).isEmpty)
+shell("/usr/bin/open", ["--env", "NOTCHPAL_SIMULATE_NOTCH=1", "build/NotchPal.app"]); pause(4)
+check("no settings window on second launch", !windows("NotchPal").contains { $0.layer == 0 })
+openNotch(); pause(0.5); shot("19-relaunched")
+check("opens after a restart", isExpanded())
+check("shelf survives a restart", shelfCount() == onShelf, "\(shelfCount()) of \(onShelf)")
 print("\(failures) failed")
 exit(failures == 0 ? 0 : 1)

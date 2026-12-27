@@ -99,7 +99,7 @@ final class Converter {
         }
         try DocumentPrinter.writePDF(of: input, to: output)
         return Self.isOffice(input)
-            ? "Converted with basic layout. Install Pages or LibreOffice to keep images, headers and footers."
+            ? "Basic layout, without images or headers. Install Pages or LibreOffice for an exact copy."
             : nil
     }
 }

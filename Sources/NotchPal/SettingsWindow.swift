@@ -16,6 +16,8 @@ final class SettingsWindow {
             window.title = "NotchPal"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
+            // The window has no size until SwiftUI has laid it out.
+            window.setContentSize(hosting.view.fittingSize)
             window.center()
             self.window = window
         }
