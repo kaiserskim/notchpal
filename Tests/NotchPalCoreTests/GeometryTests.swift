@@ -19,7 +19,7 @@ final class GeometryTests: XCTestCase {
             XCTAssertEqual(geometry.notch.midX, frame.midX, accuracy: 0.5, screen.name)
             XCTAssertEqual(geometry.notch.maxY, frame.maxY, screen.name)
             XCTAssertEqual(geometry.notch.width, screen.size.width - 2 * screen.side, screen.name)
-            let picker = SnapPicker(notchHeight: screen.inset, canRestore: true)
+            let picker = SnapPicker(notchHeight: screen.inset, canRestore: true, showsAll: true)
             XCTAssertTrue(frame.contains(geometry.contentFrame(size: picker.size)), "picker must fit on \(screen.name)")
         }
     }
@@ -81,7 +81,9 @@ final class GeometryTests: XCTestCase {
     }
 
     func testPickerHitTesting() {
-        let picker = SnapPicker(notchHeight: 32, canRestore: true)
+        let picker = SnapPicker(notchHeight: 32, canRestore: true, showsAll: true)
+        XCTAssertEqual(Set(picker.zones.map(\.layout)), Set(SnapLayout.allCases), "every layout is reachable")
+        XCTAssertEqual(Set(picker.zones.map(\.id)).count, picker.zones.count)
         for zone in picker.zones {
             XCTAssertEqual(picker.layout(at: CGPoint(x: zone.rect.midX, y: zone.rect.midY)), zone.layout)
         }

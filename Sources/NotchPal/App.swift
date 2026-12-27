@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var shelf = ShelfStore()
     private lazy var settingsWindow = SettingsWindow(settings: settings)
     private var notch: NotchController?
+    private var menuBar: MenuBarItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let controller = NotchController(settings: settings, media: media, shelf: shelf) { [weak self] in
@@ -28,17 +29,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         notch = controller
         controller.start()
-        media.start()
+        menuBar = MenuBarItem(settings: settings) { [weak self] in self?.settingsWindow.show() }
+        trackMusicSetting()
 
-        // There is no Dock or menu bar icon, so explain things on first launch
-        // and whenever there is no notch to click on.
+        // Explain things on first launch and whenever there is no notch to use.
         if !settings.hasLaunchedBefore || !controller.hasNotch {
             settings.hasLaunchedBefore = true
             settingsWindow.show()
         }
     }
 
-    /// Opening the app again is the way back to Settings if the notch is unavailable.
+    private func trackMusicSetting() {
+        let isOn = withObservationTracking { settings.showMusic } onChange: { [weak self] in
+            Task { @MainActor in self?.trackMusicSetting() }
+        }
+        if isOn { media.start() } else { media.stop() }
+    }
+
+    /// Opening the app again always leads to Settings, even with the menu bar
+    /// icon hidden and no notch in reach.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         settingsWindow.show()
         return false

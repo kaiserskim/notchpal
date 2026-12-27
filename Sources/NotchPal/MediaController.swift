@@ -22,7 +22,10 @@ final class MediaController {
 
     @ObservationIgnored private var process: Process?
     @ObservationIgnored private var failures = 0
-    @ObservationIgnored private var stopped = false
+    /// Nil while music is turned off. Tells the current helper process from
+    /// earlier ones that are still shutting down.
+    @ObservationIgnored private var session: Int?
+    @ObservationIgnored private var lastSession = 0
 
     private static var baseArguments: [String]? {
         guard let script = Bundle.main.url(forResource: "mediaremote-adapter", withExtension: "pl"),
@@ -32,6 +35,15 @@ final class MediaController {
     }
 
     func start() {
+        guard session == nil else { return }
+        failures = 0
+        launch()
+    }
+
+    private func launch() {
+        lastSession += 1
+        let session = lastSession
+        self.session = session
         guard let base = Self.baseArguments else {
             isUnavailable = true
             return
@@ -52,26 +64,30 @@ final class MediaController {
                 return
             }
             guard let update = reader.decoder.ingest(data) else { return }
-            Task { @MainActor in self?.receive(update.track) }
+            Task { @MainActor in self?.receive(update.track, session: session) }
         }
         process.terminationHandler = { @Sendable [weak self] _ in
-            Task { @MainActor in self?.streamEnded() }
+            Task { @MainActor in self?.streamEnded(session: session) }
         }
         do {
             try process.run()
             self.process = process
         } catch {
-            streamEnded()
+            streamEnded(session: session)
         }
     }
 
     func stop() {
-        stopped = true
+        session = nil
         process?.terminate()
         process = nil
+        nowPlaying = nil
+        artwork = nil
+        isUnavailable = false
     }
 
-    private func receive(_ track: NowPlaying?) {
+    private func receive(_ track: NowPlaying?, session: Int) {
+        guard session == self.session else { return }
         failures = 0
         isUnavailable = false
         if track?.artwork != nowPlaying?.artwork {
@@ -80,8 +96,8 @@ final class MediaController {
         nowPlaying = track
     }
 
-    private func streamEnded() {
-        guard !stopped else { return }
+    private func streamEnded(session: Int) {
+        guard session == self.session else { return }
         process = nil
         nowPlaying = nil
         artwork = nil
@@ -93,8 +109,8 @@ final class MediaController {
         let delay = Double(failures * failures)
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
-            guard let self, !self.stopped else { return }
-            self.start()
+            guard let self, session == self.session else { return }
+            self.launch()
         }
     }
 

@@ -47,16 +47,18 @@ struct MediaView: View {
         if let track = media.nowPlaying {
             HStack(spacing: 14) {
                 Button(action: media.openPlayer) {
-                    ArtworkView(image: media.artwork, cornerRadius: 10).frame(width: 104, height: 104)
+                    ArtworkView(image: media.artwork, cornerRadius: 14)
+                        .frame(width: 112, height: 112)
+                        .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
                 }
                 .buttonStyle(.plain)
                 .help("Open the player")
                 .accessibilityLabel("Open the player")
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(track.title).font(.headline).lineLimit(1).help(track.title)
+                    Text(track.title).font(.system(size: 14, weight: .semibold)).lineLimit(1).help(track.title)
                     Text(track.artist ?? track.album ?? " ")
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                     Spacer(minLength: 4)
                     controls(isPlaying: track.isPlaying)
                     Spacer(minLength: 4)
@@ -65,19 +67,19 @@ struct MediaView: View {
                 .frame(height: 112)
             }
         } else {
-            Text("Music controls are not working on this version of macOS. Check for a NotchPal update.")
+            Text("Music controls do not work on this version of macOS yet. Look for a NotchPal update.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
     }
 
     private func controls(isPlaying: Bool) -> some View {
-        HStack(spacing: 20) {
-            control("backward.fill", "Previous", size: 15) { media.send(.previous) }
-            control(isPlaying ? "pause.fill" : "play.fill", isPlaying ? "Pause" : "Play", size: 22) {
+        HStack(spacing: 12) {
+            control("backward.fill", "Previous", size: 14) { media.send(.previous) }
+            control(isPlaying ? "pause.fill" : "play.fill", isPlaying ? "Pause" : "Play", size: 21) {
                 media.send(.togglePlayPause)
             }
-            control("forward.fill", "Next", size: 15) { media.send(.next) }
+            control("forward.fill", "Next", size: 14) { media.send(.next) }
         }
         .frame(maxWidth: .infinity)
     }
@@ -86,10 +88,10 @@ struct MediaView: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size))
-                .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 36, height: 36)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle(shape: Circle(), idleOpacity: 0))
         .help(label)
         .accessibilityLabel(label)
     }
@@ -99,6 +101,7 @@ struct ProgressScrubber: View {
     let track: NowPlaying
     let onSeek: (TimeInterval) -> Void
     @State private var dragFraction: Double?
+    @State private var isHovered = false
 
     var body: some View {
         if let duration = track.duration {
@@ -111,7 +114,8 @@ struct ProgressScrubber: View {
                             Capsule().fill(Color.white)
                                 .frame(width: geometry.size.width * min(1, elapsed / duration))
                         }
-                        .frame(height: 4)
+                        .frame(height: isHovered || dragFraction != nil ? 7 : 4)
+                        .animation(.easeOut(duration: 0.15), value: isHovered)
                         .frame(maxHeight: .infinity)
                         .contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0)
@@ -122,6 +126,7 @@ struct ProgressScrubber: View {
                             })
                     }
                     .frame(height: 12)
+                    .onHover { isHovered = $0 }
                     HStack {
                         Text(formatPlaybackTime(elapsed))
                         Spacer()

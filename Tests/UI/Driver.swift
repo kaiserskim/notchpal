@@ -32,9 +32,11 @@ func pixel(_ x: CGFloat, _ y: CGFloat) -> NSColor {
     shell("/usr/sbin/screencapture", ["-x", "-R\(Int(x)),\(Int(y)),4,4", url.path])
     return NSBitmapImageRep(data: try! Data(contentsOf: url))!.colorAt(x: 1, y: 1)!.usingColorSpace(.sRGB)!
 }
-/// Samples the empty corner of the notch content.
+/// The top row of the open notch is black well beyond the notch and its wings.
 func isExpanded() -> Bool {
-    let c = pixel(midX - 310, 12); return c.redComponent + c.greenComponent + c.blueComponent < 0.05
+    [(-160, 6), (-150, 12), (-155, 20)].allSatisfy { x, y in
+        let c = pixel(midX + CGFloat(x), CGFloat(y)); return c.redComponent + c.greenComponent + c.blueComponent < 0.05
+    }
 }
 
 // Mouse
@@ -97,16 +99,58 @@ func icon(_ name: String) -> CGPoint? {
             && [kAXTitleAttribute, "AXFilename", kAXDescriptionAttribute].contains { attribute(element, $0) as? String == name }
     }.map(center)
 }
+/// Center of an element of NotchPal, found the way VoiceOver finds it.
+func element(_ label: String, role: String? = nil) -> CGPoint? {
+    guard let app = running().first else { return nil }
+    return find(AXUIElementCreateApplication(app.processIdentifier)) { e in
+        [kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute].contains { attribute(e, $0) as? String == label }
+            && (role == nil || attribute(e, kAXRoleAttribute) as? String == role)
+    }.map(center)
+}
+func dump(_ e: AXUIElement, _ depth: Int = 0) {
+    guard depth < 12 else { return }
+    let text = [kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].map { "\(attribute(e, $0) as? String ?? "-")" }
+    print(String(repeating: " ", count: depth) + text.joined(separator: " | "))
+    for child in attribute(e, kAXChildrenAttribute) as? [AXUIElement] ?? [] { dump(child, depth + 1) }
+}
+var dumped = false
+func clickElement(_ label: String, role: String? = nil) {
+    if let p = element(label, role: role) { click(p); return }
+    check("find \"\(label)\"", false)
+    if !dumped, let app = running().first { dumped = true; dump(AXUIElementCreateApplication(app.processIdentifier)) }
+}
+func running() -> [NSRunningApplication] { NSRunningApplication.runningApplications(withBundleIdentifier: "app.notchpal.NotchPal") }
+/// Clicks the row of a menu that is open.
+func chooseFromMenu(_ title: String) {
+    guard let p = element(title, role: "AXMenuItem") else { check("find menu item \(title)", false); return }
+    click(p)
+}
+func extras() -> AXUIElement? {
+    guard let app = running().first, let bar = attribute(AXUIElementCreateApplication(app.processIdentifier), "AXExtrasMenuBar") else { return nil }
+    return (attribute(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement])?.first
+}
+func isHelperRunning() -> Bool { !shell("/usr/bin/pgrep", ["-f", "mediaremote-adapter.pl"]).isEmpty }
+/// Width of a button of NotchPal, to notice labels that were cut off.
+func width(_ label: String) -> CGFloat {
+    guard let app = running().first, let e = find(AXUIElementCreateApplication(app.processIdentifier), {
+        attribute($0, kAXDescriptionAttribute) as? String == label || attribute($0, kAXTitleAttribute) as? String == label
+    }), let value = attribute(e, kAXSizeAttribute) else { return 0 }
+    var size = CGSize.zero
+    AXValueGetValue(value as! AXValue, .cgSize, &size)
+    return size.width
+}
+/// Waits for something that takes longer on a busy machine.
+func eventually(_ condition: () -> Bool) -> Bool {
+    for _ in 0..<20 { if condition() { return true }; pause(0.3) }
+    return condition()
+}
 func names(_ url: URL) -> [String] { try! FileManager.default.contentsOfDirectory(atPath: url.path).filter { !$0.hasPrefix(".") }.sorted() }
 func shelfCount() -> Int {
     let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/NotchPal/shelf.json")
     return ((try? JSONSerialization.jsonObject(with: Data(contentsOf: url))) as? [Any])?.count ?? 0
 }
 
-// Layout constants, from NotchModel, SnapPicker and ShelfView
 let notchHeight: CGFloat = 32
-let contentLeft = midX - 330
-func toolbarButton(_ i: Int, media: Bool) -> CGPoint { CGPoint(x: contentLeft + (media ? 314 : 18) + 13 + CGFloat(i) * 30, y: 161) }
 func openNotch() { move(CGPoint(x: midX, y: 60)); move(CGPoint(x: midX, y: 0)); pause(0.7); move(CGPoint(x: midX, y: 45)) }
 
 print("screen \(screen), \(ProcessInfo.processInfo.operatingSystemVersionString)")
@@ -127,6 +171,12 @@ func cpu() -> Double {
     }
     let start = seconds(); pause(8)
     return ((seconds() - start) / 8 * 1000).rounded() / 10
+}
+
+// A colorful desktop, to see the glass
+let desktops = ["/System/Library/CoreServices/DefaultDesktop.heic", "/System/Library/Desktop Pictures/Sequoia Sunrise.heic"]
+if let picture = desktops.first(where: { FileManager.default.fileExists(atPath: $0) }) {
+    try? NSWorkspace.shared.setDesktopImageURL(URL(fileURLWithPath: picture), for: NSScreen.main!, options: [:])
 }
 
 // 1. First launch
@@ -170,16 +220,16 @@ func snap(to p: CGPoint, name: String? = nil) {
 }
 let half = CGRect(x: visible.minX, y: visible.minY, width: visible.width / 2, height: visible.height)
 print("TextEdit starts at \(original)")
-snap(to: tile(0, 0.25, 0.5, tiles: 8), name: "04-left")
+snap(to: tile(0, 0.25, 0.5, tiles: 5), name: "04-left")
 check("left half", close(textEdit(), half), "\(textEdit()) want \(half)")
 shot("05-left-done", full: true)
-snap(to: tile(0, 0.75, 0.5, tiles: 9))
+snap(to: tile(0, 0.75, 0.5, tiles: 6))
 check("right half", close(textEdit(), half.offsetBy(dx: half.width, dy: 0)), "\(textEdit())")
-snap(to: tile(3, 0.25, 0.75, tiles: 9))
+snap(to: tile(2, 0.25, 0.75, tiles: 6))
 check("bottom left quarter", close(textEdit(), CGRect(x: half.minX, y: visible.midY, width: half.width, height: visible.height / 2)), "\(textEdit())")
-snap(to: tile(2, 0.5, 0.5, tiles: 9))
+snap(to: tile(3, 0.5, 0.5, tiles: 6))
 check("fill screen", close(textEdit(), visible), "\(textEdit())")
-snap(to: tile(8, 0.5, 0.5, tiles: 9), name: "06-restore")
+snap(to: tile(5, 0.5, 0.5, tiles: 6), name: "06-restore")
 check("previous size", close(textEdit(), original), "\(textEdit()) want \(original)")
 
 // Dragging out of the picker again must not snap
@@ -210,36 +260,41 @@ for (index, name) in ["photo.png", "report.docx"].enumerated() {
     drag(CGPoint(x: midX + 60, y: 90)); pause(0.5)
     if index == 0 { shot("08-file-over-notch", full: true) }
     release(); pause(1)
-    check("drop \(name) on the shelf", shelfCount() == index + 1, "\(shelfCount()) on shelf")
+    check("drop \(name) on the shelf", eventually { shelfCount() == index + 1 }, "\(shelfCount()) on shelf")
 }
 pause(0.5); shot("09-shelf")
 check("originals stay in place", names(files) == ["photo.png", "report.docx"], "\(names(files))")
 
 // 5. Convert both to PDF through the menu
 if !isExpanded() { openNotch() }
-click(toolbarButton(2, media: false)); pause(0.6); shot("10-convert-menu")
-if let menu = windows("NotchPal").first(where: { $0.layer >= 100 })?.frame {
-    print("menu \(menu)")
-    click(CGPoint(x: menu.midX, y: menu.midY)); pause(5); shot("11-converted")
-    check("converted next to the originals", names(files) == ["photo.pdf", "photo.png", "report.docx", "report.pdf"], "\(names(files))")
-} else { check("convert menu opens", false) }
+clickElement("Convert"); pause(0.6); shot("10-convert-menu")
+chooseFromMenu("PDF"); pause(4); shot("11-converted")
+check("converted next to the originals", names(files) == ["photo.pdf", "photo.png", "report.docx", "report.pdf"], "\(names(files))")
+clickElement("More"); pause(0.6); shot("11b-more-menu")
+check("more menu has the folder actions", element("Move to Folder…", role: "AXMenuItem") != nil)
+click(away); pause(0.5)
 
 // 6. Paste an image
 shell("/usr/bin/osascript", ["-e", "set the clipboard to (read (POSIX file \"\(files.path)/photo.png\") as «class PNGf»)"])
 let before = shelfCount()
-move(away); pause(0.9); openNotch(); click(toolbarButton(0, media: false)); pause(0.8); shot("12-pasted")
+move(away); pause(0.9); openNotch(); clickElement("Paste"); pause(0.8); shot("12-pasted")
 check("paste adds an image", shelfCount() == before + 1, "\(before) -> \(shelfCount())")
 
 // 7. Drag a file out into another Finder window, then select and copy
 if !isExpanded() { openNotch() }
-let first = CGPoint(x: contentLeft + 65, y: 80)
+let first = element("photo.png") ?? .zero
 press(first); drag(CGPoint(x: first.x + 15, y: first.y + 20), steps: 8); drag(CGPoint(x: 1000, y: 620)); pause(1)
 shot("13-drag-out", full: true); release(); pause(2)
 check("drag out to Finder", names(dest).count == 1, "\(names(dest))")
-move(away); pause(0.9); openNotch(); click(CGPoint(x: first.x + 84, y: 80)); pause(0.3)
-click(toolbarButton(1, media: false)); pause(0.4); shot("14-selected-copied")
+move(away); pause(0.9); openNotch(); clickElement("report.docx"); pause(0.3)
+clickElement("Copy"); pause(0.4); shot("14-selected-copied")
 let copied = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
 check("copy puts the selected file on the clipboard", copied.count == 1, "\(copied.map(\.lastPathComponent))")
+let beforeRemoving = shelfCount()
+if let p = element("report.docx") { move(CGPoint(x: p.x + 10, y: p.y - 20)); pause(0.5) }
+shot("14b-hover-remove"); clickElement("Remove report.docx"); pause(0.4)
+check("remove button takes one file off", shelfCount() == beforeRemoving - 1, "\(beforeRemoving) -> \(shelfCount())")
+check("the file itself is kept", names(files).contains("report.docx"))
 move(away); pause(0.9)
 
 // 8. Music
@@ -255,30 +310,84 @@ let brightest = (0..<wingImage.pixelsWide).flatMap { x in (0..<wingImage.pixelsH
 check("playing indicator is visible", brightest > 0.7, "\(brightest)")
 print("CPU while music plays: \(cpu())%")
 openNotch(); pause(0.8); shot("16-music")
-// Text column: 18 + 104 + 14 from the left, 162 wide. Buttons are 48 apart.
-let playX = contentLeft + 136 + 81, controlsY: CGFloat = 107
-click(CGPoint(x: playX, y: controlsY)); pause(1.5); shot("17-paused")
+let widthsWithMusic = ["Convert", "Copy", "Paste"].map(width)
+clickElement("Pause"); pause(1.5); shot("17-paused")
 check("play/pause reaches the player", commands().contains { ["toggle", "pause"].contains($0) }, "\(commands())")
-click(CGPoint(x: playX + 48, y: controlsY)); pause(1.5)
+clickElement("Next"); pause(1.5)
 check("next reaches the player", commands().contains("next"), "\(commands())")
-click(CGPoint(x: playX - 48, y: controlsY)); pause(1.5)
+clickElement("Previous"); pause(1.5)
 check("previous reaches the player", commands().contains("previous"), "\(commands())")
-click(CGPoint(x: playX, y: 139)); pause(1.5)
+let play = element("Play") ?? element("Pause") ?? .zero
+click(CGPoint(x: play.x, y: play.y + 32)); pause(1.5)
 check("clicking the progress bar seeks", commands().contains { $0.hasPrefix("seek") }, "\(commands())")
 shot("18-after-seek")
 move(away); pause(1)
-func running() -> [NSRunningApplication] { NSRunningApplication.runningApplications(withBundleIdentifier: "app.notchpal.NotchPal") }
 check("still running", !NSRunningApplication.runningApplications(withBundleIdentifier: "app.notchpal.NotchPal").isEmpty)
 
-// 9. Quit and start again
-check("media helper is running", !shell("/usr/bin/pgrep", ["-f", "mediaremote-adapter.pl"]).isEmpty)
+// 9. Menu bar icon and settings
+func openStatusMenu() { if let item = extras() { click(center(item)); pause(0.6) } }
+check("menu bar icon is there", extras() != nil)
+openStatusMenu(); shot("19-status-menu", full: true)
+check("music helper is running", isHelperRunning())
+chooseFromMenu("Music"); pause(1.5)
+check("turning music off stops the helper", !isHelperRunning())
+openNotch(); pause(0.4); shot("20-files-only"); check("files still work without music", isExpanded() && element("Copy") != nil)
+let widths = ["Convert", "Copy", "Paste"].map(width)
+check("button labels are not cut off beside music", widths == widthsWithMusic && !widths.contains(0), "\(widthsWithMusic) \(widths)")
+move(away); pause(0.9)
+openStatusMenu(); chooseFromMenu("Files"); pause(0.8); openNotch(); pause(0.4)
+check("nothing opens with music and files off", !isExpanded())
+move(away); pause(0.4)
+openStatusMenu(); chooseFromMenu("Files"); pause(0.5)
+openStatusMenu(); chooseFromMenu("Music"); pause(2)
+check("turning music on starts the helper", isHelperRunning())
+openStatusMenu(); chooseFromMenu("Hide Menu Bar Icon"); pause(1)
+check("menu bar icon can be hidden", extras() == nil)
+shell("/usr/bin/open", ["build/NotchPal.app"]); pause(2); shot("21-settings", full: true)
+check("opening the app again shows Settings", windows("NotchPal").contains { $0.layer == 0 })
+/// Toggles sit at the right end of their row.
+func toggle(_ row: String) {
+    guard let y = element(row)?.y, let f = windows("NotchPal").first(where: { $0.layer == 0 })?.frame else { check("find setting \(row)", false); return }
+    click(CGPoint(x: f.maxX - 46, y: y)); pause(0.8)
+}
+toggle("Show in menu bar")
+check("menu bar icon comes back from Settings", extras() != nil)
+toggle("Show more layouts"); toggle("Window Layouts"); shot("22-settings-changed", full: true)
+toggle("Window Layouts")
+if let f = windows("NotchPal").first(where: { $0.layer == 0 })?.frame { click(CGPoint(x: f.minX + 14, y: f.minY + 14)); pause(0.5) }
+shell("/usr/bin/open", ["-a", "TextEdit", work.appendingPathComponent("window.txt").path]); pause(3)
+grab(); drag(CGPoint(x: midX, y: 60)); drag(CGPoint(x: midX, y: 14)); pause(0.5); shot("23-all-layouts")
+drag(CGPoint(x: 500, y: 600)); release(); pause(0.5)
+// The glass takes on what is behind it, and white text stays readable on it
+func glass() -> CGFloat {
+    let c = pixel(midX, notchHeight + 156 - 9)
+    return 0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent
+}
+if let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first,
+   let window = (attribute(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute) as? [AXUIElement])?.first {
+    var origin = CGPoint(x: 60, y: 40), size = CGSize(width: 900, height: 640)
+    AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &origin)!)
+    AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
+}
+pause(0.8)
+let behind = pixel(midX, notchHeight + 156 - 9).greenComponent
+openNotch(); pause(0.8); shot("23b-over-white")
+let overWhite = glass()
+check("white window is behind the glass", behind > 0.9, "\(behind)")
+print("glass over white: \(overWhite)")
+check("glass lets the background through", overWhite > 0.1, "\(overWhite)")
+check("text on the glass stays readable", overWhite < 0.46, "\(overWhite)")
+move(away); pause(0.9)
+script("tell application \"TextEdit\" to quit"); pause(1)
+
+// 10. Quit and start again
 let onShelf = shelfCount()
 running().first?.terminate(); pause(2)
 check("quits", running().isEmpty)
-check("media helper stops with the app", shell("/usr/bin/pgrep", ["-f", "mediaremote-adapter.pl"]).isEmpty)
+check("music helper stops with the app", !isHelperRunning())
 shell("/usr/bin/open", ["--env", "NOTCHPAL_SIMULATE_NOTCH=1", "build/NotchPal.app"]); pause(4)
 check("no settings window on second launch", !windows("NotchPal").contains { $0.layer == 0 })
-openNotch(); pause(0.5); shot("19-relaunched")
+openNotch(); pause(0.5); shot("24-relaunched")
 check("opens after a restart", isExpanded())
 check("shelf survives a restart", shelfCount() == onShelf, "\(shelfCount()) of \(onShelf)")
 print("\(failures) failed")

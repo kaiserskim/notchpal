@@ -20,6 +20,8 @@ final class ShelfStore {
     var selection: Set<UUID> = []
     private(set) var runningConversions = 0
     private(set) var message: Message?
+    /// Whether the clipboard held a file or image when the notch was opened.
+    private(set) var canPaste = false
 
     struct Message: Equatable {
         let text: String
@@ -111,6 +113,7 @@ final class ShelfStore {
         guard !urls.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects(urls as [NSURL])
+        canPaste = true
         show("Copied \(Self.count(urls))")
     }
 
@@ -175,14 +178,13 @@ final class ShelfStore {
 
     /// Takes files off the shelf. The files themselves stay where they are,
     /// except the shelf's own copies, which go to the Trash.
-    func removeTargets() {
-        let removed = targets
+    func remove(_ removed: [ShelfItem]) {
         for item in removed where item.url.path.hasPrefix(Self.storage.path + "/") {
             try? FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
         }
         let ids = Set(removed.map(\.id))
         items.removeAll { ids.contains($0.id) }
-        selection = []
+        selection.subtract(ids)
         save()
     }
 
@@ -238,6 +240,7 @@ final class ShelfStore {
     /// Follows files that moved and drops the ones that are gone.
     func refresh() {
         converter.refreshInstalledApps()
+        canPaste = DropContainerView.canAccept(.general)
         var changed = false
         items = items.compactMap { item in
             if FileManager.default.fileExists(atPath: item.url.path) { return item }

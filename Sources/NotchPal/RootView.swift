@@ -37,19 +37,14 @@ struct RootView: View {
 
     var body: some View {
         let size = model.contentSize(for: model.mode)
-        let isClosed = model.mode == .closed
         ZStack(alignment: .top) {
-            // Without wings the closed shape must hide completely behind the notch.
-            NotchShape(topRadius: isClosed ? (model.showsWings ? 5 : 0) : 10, bottomRadius: isClosed ? 10 : 24)
-                .fill(Color.black)
-            content
-                .clipped()
+            NotchBackground(model: model, artwork: media.artwork)
+            content.clipped()
         }
         .frame(width: size.width, height: size.height)
-        .shadow(color: .black.opacity(isClosed ? 0 : 0.45), radius: 12, y: 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
-        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: model.showsWings)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: size)
         .environment(\.colorScheme, .dark)
     }
 
@@ -72,23 +67,38 @@ struct RootView: View {
             HStack {
                 Spacer()
                 Button(action: openSettings) {
-                    Image(systemName: "gearshape.fill").foregroundStyle(.secondary)
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 12))
+                        .frame(width: 24, height: 24)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(HoverButtonStyle(shape: Circle(), idleOpacity: 0))
                 .help("Settings")
                 .accessibilityLabel("Settings")
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 14)
             .frame(height: model.notchSize.height)
 
-            HStack(spacing: 16) {
-                if media.nowPlaying != nil || media.isUnavailable {
-                    MediaView(media: media).frame(width: 280)
+            HStack(spacing: 18) {
+                if model.showsMusic {
+                    MediaView(media: media).frame(width: NotchModel.musicWidth)
                 }
-                ShelfView(shelf: shelf, isDropTarget: model.isDropTarget)
+                if model.showsFiles {
+                    ShelfView(shelf: shelf, isDropTarget: model.isDropTarget)
+                }
+                if !model.showsMusic && !model.showsFiles {
+                    Label("Nothing playing", systemImage: "music.note").foregroundStyle(.secondary)
+                }
             }
-            .padding(EdgeInsets(top: 4, leading: 18, bottom: 16, trailing: 18))
+            .padding(EdgeInsets(top: 6, leading: 18, bottom: 16, trailing: 18))
             .frame(height: NotchModel.bodyHeight)
+
+            if model.showsNote {
+                ShelfNote(shelf: shelf)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 8)
+                    .frame(height: NotchModel.noteHeight)
+                    .transition(.opacity)
+            }
         }
     }
 }
@@ -99,34 +109,36 @@ struct SnapPickerView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(Array(model.picker.tiles.enumerated()), id: \.offset) { _, tile in
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.white.opacity(0.07))
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color.white.opacity(0.08))
                     .frame(width: tile.width, height: tile.height)
                     .offset(x: tile.minX, y: tile.minY)
             }
             ForEach(model.picker.zones) { zone in
                 let isHovered = zone.layout == model.hoveredLayout
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(isHovered ? Color.accentColor : Color.white.opacity(0.2))
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(isHovered ? Color.accentColor : Color.white.opacity(0.22))
                     .overlay {
-                        if zone.layout == .restore { Image(systemName: "arrow.uturn.backward") }
+                        if zone.layout == .restore {
+                            Image(systemName: "arrow.uturn.backward").font(.system(size: 15, weight: .semibold))
+                        }
                     }
-                    .padding(2)
+                    .padding(3)
                     .frame(width: zone.rect.width, height: zone.rect.height)
                     .offset(x: zone.rect.minX, y: zone.rect.minY)
+                    .animation(.easeOut(duration: 0.12), value: isHovered)
             }
             Text(caption)
-                .font(.caption)
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(model.canMoveWindows ? Color.secondary : Color.orange)
                 .frame(width: model.picker.size.width, height: 20)
                 .offset(y: model.picker.size.height - 23)
         }
         .frame(width: model.picker.size.width, height: model.picker.size.height, alignment: .topLeading)
-        .opacity(model.canMoveWindows ? 1 : 0.8)
     }
 
     private var caption: String {
-        guard model.canMoveWindows else { return "Drop here to give NotchPal permission to move windows" }
+        guard model.canMoveWindows else { return "Drop here to let NotchPal move windows" }
         return model.hoveredLayout?.title ?? "Drop the window on a layout"
     }
 }
