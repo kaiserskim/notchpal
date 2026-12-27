@@ -285,7 +285,8 @@ func placeTextEdit(_ frame: CGRect) {
     AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
     pause(0.6)
 }
-func grab() { let f = textEdit(); press(CGPoint(x: f.minX + 110, y: f.minY + 12)) }
+/// Beside the title, because a click on that renames the document.
+func grab() { let f = textEdit(); press(CGPoint(x: f.minX + 300, y: f.minY + 12)) }
 let pickerWidth = { (tiles: CGFloat) in 48 + tiles * 94 - 10 }
 /// Point in tile `index` at a fraction of its size.
 func tile(_ index: Int, _ fx: CGFloat, _ fy: CGFloat, tiles: CGFloat) -> CGPoint {
