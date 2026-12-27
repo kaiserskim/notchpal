@@ -6,6 +6,9 @@ struct NotchBackground: View {
     let model: NotchModel
     let artwork: NSImage?
 
+    /// Black left over the glass, just enough for white text on a white window.
+    private static let dimming = 0.55
+
     var body: some View {
         let isClosed = model.mode == .closed
         // Without wings the closed shape must hide completely behind the notch.
@@ -29,9 +32,8 @@ struct NotchBackground: View {
                 stops: [
                     .init(color: .black, location: 0),
                     .init(color: .black, location: min(1, notchPart)),
-                    // Quickly to glass, with just enough black left for white text.
-                    .init(color: .black.opacity(isClosed ? 1 : 0.2), location: min(1, notchPart + 36 / height)),
-                    .init(color: .black.opacity(isClosed ? 1 : 0.2), location: 1),
+                    .init(color: .black.opacity(isClosed ? 1 : Self.dimming), location: min(1, notchPart + 36 / height)),
+                    .init(color: .black.opacity(isClosed ? 1 : Self.dimming), location: 1),
                 ],
                 startPoint: .top, endPoint: .bottom))
         }
@@ -45,7 +47,8 @@ private struct GlassLayer: View {
     var body: some View {
         #if compiler(>=6.2)
         if #available(macOS 26, *) {
-            Color.clear.glassEffect(.regular, in: shape)
+            // The regular kind is almost black in dark mode.
+            Color.clear.glassEffect(.clear, in: shape)
         } else {
             material
         }

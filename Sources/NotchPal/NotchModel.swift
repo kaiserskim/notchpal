@@ -31,7 +31,7 @@ final class NotchModel {
     var showsNote = false
 
     static let bodyHeight: CGFloat = 156
-    static let noteHeight: CGFloat = 32
+    static let noteHeight: CGFloat = 36
     static let musicWidth: CGFloat = 290
     static let maximumWidth: CGFloat = 690
 

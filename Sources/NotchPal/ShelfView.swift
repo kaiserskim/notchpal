@@ -143,7 +143,7 @@ struct ShelfNote: View {
             } else if let message = shelf.message {
                 Image(systemName: message.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                     .foregroundStyle(message.isError ? Color.orange : Color.green)
-                Text(message.text).lineLimit(1).minimumScaleFactor(0.8).help(message.text)
+                Text(message.text).lineLimit(2).minimumScaleFactor(0.8)
             }
         }
         .font(.system(size: 11, weight: .medium))

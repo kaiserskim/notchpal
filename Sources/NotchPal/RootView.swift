@@ -95,7 +95,7 @@ struct RootView: View {
             if model.showsNote {
                 ShelfNote(shelf: shelf)
                     .padding(.horizontal, 18)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, 8)
                     .frame(height: NotchModel.noteHeight)
                     .transition(.opacity)
             }

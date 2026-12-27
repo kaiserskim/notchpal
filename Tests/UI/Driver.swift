@@ -139,6 +139,11 @@ func width(_ label: String) -> CGFloat {
     AXValueGetValue(value as! AXValue, .cgSize, &size)
     return size.width
 }
+/// Waits for something that takes longer on a busy machine.
+func eventually(_ condition: () -> Bool) -> Bool {
+    for _ in 0..<20 { if condition() { return true }; pause(0.3) }
+    return condition()
+}
 func names(_ url: URL) -> [String] { try! FileManager.default.contentsOfDirectory(atPath: url.path).filter { !$0.hasPrefix(".") }.sorted() }
 func shelfCount() -> Int {
     let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/NotchPal/shelf.json")
@@ -255,7 +260,7 @@ for (index, name) in ["photo.png", "report.docx"].enumerated() {
     drag(CGPoint(x: midX + 60, y: 90)); pause(0.5)
     if index == 0 { shot("08-file-over-notch", full: true) }
     release(); pause(1)
-    check("drop \(name) on the shelf", shelfCount() == index + 1, "\(shelfCount()) on shelf")
+    check("drop \(name) on the shelf", eventually { shelfCount() == index + 1 }, "\(shelfCount()) on shelf")
 }
 pause(0.5); shot("09-shelf")
 check("originals stay in place", names(files) == ["photo.png", "report.docx"], "\(names(files))")
@@ -358,7 +363,13 @@ func glass() -> CGFloat {
     let c = pixel(midX, notchHeight + 156 - 9)
     return 0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent
 }
-script("tell application \"TextEdit\" to set bounds of front window to {60, 40, 960, 700}"); pause(0.6)
+if let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first,
+   let window = (attribute(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute) as? [AXUIElement])?.first {
+    var origin = CGPoint(x: 60, y: 40), size = CGSize(width: 900, height: 640)
+    AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &origin)!)
+    AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
+}
+pause(0.8)
 let behind = pixel(midX, notchHeight + 156 - 9).greenComponent
 openNotch(); pause(0.8); shot("23b-over-white")
 let overWhite = glass()

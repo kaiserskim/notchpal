@@ -75,7 +75,6 @@ final class NotchController {
     private var dragStart: CGPoint?
     private var dragPasteboardCount = 0
     private var draggedWindow: WindowInfo?
-    private var lookedUpWindow = false
 
     // While open.
     private var openedByDrag = false
@@ -212,8 +211,8 @@ final class NotchController {
         case .leftMouseDown:
             dragStart = location
             dragPasteboardCount = NSPasteboard(name: .drag).changeCount
-            draggedWindow = nil
-            lookedUpWindow = false
+            // Before the drag moves it, because this is the frame to go back to.
+            draggedWindow = settings.windowSnapping ? windows.window(at: location) : nil
             if model.mode == .closed, settings.hasNotchContent, NotchGeometry.hitArea(contentFrame()).contains(location) { open(byDrag: false) }
         case .leftMouseDragged:
             pointerDragged(location)
@@ -246,16 +245,11 @@ final class NotchController {
     }
 
     private func pointerDragged(_ location: CGPoint) {
-        guard let geometry, let start = dragStart else { return }
+        guard let geometry, dragStart != nil else { return }
 
         if model.mode == .windows {
             updateHoveredLayout(location)
             return
-        }
-        // Remember which window is under the pointer before it has moved far.
-        if !lookedUpWindow, hypot(location.x - start.x, location.y - start.y) > 3 {
-            lookedUpWindow = true
-            draggedWindow = settings.windowSnapping ? windows.window(at: start) : nil
         }
         guard model.mode == .closed, geometry.fileTrigger.contains(location) else { return }
 
