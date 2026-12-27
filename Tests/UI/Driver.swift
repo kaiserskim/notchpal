@@ -116,6 +116,19 @@ let visible = { () -> CGRect in
 }()
 print("visible \(visible)")
 
+/// Average over a few seconds, all of NotchPal's processes.
+func cpu() -> Double {
+    func seconds() -> Double {
+        ["NotchPal.app/Contents/MacOS/NotchPal", "mediaremote-adapter.pl"].reduce(0) { total, name in
+            let pid = shell("/usr/bin/pgrep", ["-f", name]).split(separator: "\n").first.map(String.init) ?? "0"
+            let parts = shell("/bin/ps", ["-o", "time=", "-p", pid]).split(separator: ":").compactMap { Double($0) }
+            return total + parts.reduce(0) { $0 * 60 + $1 }
+        }
+    }
+    let start = seconds(); pause(8)
+    return ((seconds() - start) / 8 * 1000).rounded() / 10
+}
+
 // 1. First launch
 move(away); pause(1)
 shot("01-first-launch", full: true)
@@ -128,6 +141,7 @@ check("notch panel is on screen", windows("NotchPal").contains { $0.layer > 20 }
 
 // 2. Hover
 move(away); pause(0.6); shot("02-closed")
+print("CPU at rest: \(cpu())%")
 check("closed at rest", !isExpanded())
 openNotch(); pause(0.4); shot("03-open-empty")
 check("opens on hover", isExpanded())
@@ -233,6 +247,13 @@ let log = work.appendingPathComponent("player.log")
 shell("/usr/bin/open", ["--env", "PLAYER_LOG=\(log.path)", work.appendingPathComponent("FakePlayer.app").path]); pause(5)
 func commands() -> [String] { ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
 shot("15-wings")
+let wing = work.appendingPathComponent("wing.png")
+shell("/usr/sbin/screencapture", ["-x", "-R\(Int(midX) + 101),4,34,24", wing.path])
+let wingImage = NSBitmapImageRep(data: try! Data(contentsOf: wing))!
+let brightest = (0..<wingImage.pixelsWide).flatMap { x in (0..<wingImage.pixelsHigh).map { y in
+    wingImage.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!.greenComponent } }.max()!
+check("playing indicator is visible", brightest > 0.7, "\(brightest)")
+print("CPU while music plays: \(cpu())%")
 openNotch(); pause(0.8); shot("16-music")
 // Text column: 18 + 104 + 14 from the left, 162 wide. Buttons are 48 apart.
 let playX = contentLeft + 136 + 81, controlsY: CGFloat = 107

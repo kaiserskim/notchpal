@@ -33,7 +33,6 @@ struct MusicWings: View {
                 .padding(6)
                 .frame(width: wingWidth)
             Image(systemName: "waveform")
-                .symbolEffect(.variableColor.iterative, isActive: media.nowPlaying?.isPlaying == true)
                 .foregroundStyle(Color.white)
                 .frame(width: wingWidth)
         }

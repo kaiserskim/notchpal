@@ -3,7 +3,7 @@ name: UI test
 on:
   workflow_dispatch:
   push:
-    branches: [claude/ui-test]
+    branches: [main, "claude/**"]
 
 permissions:
   contents: read
