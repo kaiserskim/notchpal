@@ -27,8 +27,11 @@ final class NotchModel {
     /// Which parts the open notch has.
     var showsMusic = false
     var showsFiles = true
+    /// An extra row for the result of the last action.
+    var showsNote = false
 
     static let bodyHeight: CGFloat = 156
+    static let noteHeight: CGFloat = 32
     static let musicWidth: CGFloat = 290
     static let maximumWidth: CGFloat = 690
 
@@ -45,7 +48,7 @@ final class NotchModel {
     func contentSize(for mode: Mode) -> CGSize {
         switch mode {
         case .closed: return CGSize(width: notchSize.width + 2 * wingWidth, height: notchSize.height)
-        case .open: return CGSize(width: openWidth, height: notchSize.height + Self.bodyHeight)
+        case .open: return CGSize(width: openWidth, height: notchSize.height + Self.bodyHeight + (showsNote ? Self.noteHeight : 0))
         case .windows: return picker.size
         }
     }

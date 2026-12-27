@@ -156,23 +156,25 @@ final class NotchController {
         // The panel always has room for the largest state; SwiftUI animates inside it.
         let picker = SnapPicker(notchHeight: geometry.notch.height, canRestore: true, showsAll: true).size
         let size = CGSize(width: max(picker.width, NotchModel.maximumWidth) + 80,
-                          height: max(picker.height, geometry.notch.height + NotchModel.bodyHeight) + 50)
+                          height: max(picker.height, geometry.notch.height + NotchModel.bodyHeight + NotchModel.noteHeight) + 50)
         panel.setFrame(geometry.contentFrame(size: size), display: true)
         panel.orderFrontRegardless()
     }
 
     /// Keeps the size of the notch in step with what there is to show.
     private func trackContent() {
-        let (wings, music, files) = withObservationTracking {
+        let (wings, music, files, note) = withObservationTracking {
             (settings.showMusic && settings.showMusicInNotch && media.nowPlaying?.isPlaying == true,
              settings.showMusic && (media.nowPlaying != nil || media.isUnavailable),
-             settings.showFiles)
+             settings.showFiles,
+             settings.showFiles && (shelf.message != nil || shelf.runningConversions > 0))
         } onChange: { [weak self] in
             Task { @MainActor in self?.trackContent() }
         }
         if model.showsWings != wings { model.showsWings = wings }
         if model.showsMusic != music { model.showsMusic = music }
         if model.showsFiles != files { model.showsFiles = files }
+        if model.showsNote != note { model.showsNote = note }
     }
 
     private func contentFrame(_ mode: NotchModel.Mode? = nil) -> CGRect {

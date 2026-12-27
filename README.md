@@ -2,11 +2,13 @@
 
 A free, open source app that puts the MacBook notch to work.
 
-- **Arrange windows.** Drag a window up to the notch and drop it on a layout: halves, quarters, thirds, two thirds, centered, full screen, or back to its previous size. An outline shows where it will land.
+- **Arrange windows.** Drag a window up to the notch and drop it on a layout: halves, thirds, quarters, centered, full screen, or back to its previous size. An outline shows where it will land.
 - **Control music.** Album cover, title, position and playback buttons for whatever is playing, including Spotify, Apple Music and browser tabs.
 - **Handle files.** Drop files on the notch to park them there. Then drag them out somewhere else, copy and paste, copy or move them to a folder, AirDrop them, or convert them.
 
-NotchPal does not show the time, calendar, battery or anything else the menu bar already does, and it adds no menu bar icon.
+NotchPal does not show the time, calendar, battery or anything else the menu bar already does. Music, files and window layouts can each be turned off, and so can its menu bar icon.
+
+On macOS 26 and later the open notch is Liquid Glass. Earlier versions get a blurred material.
 
 ## Requirements
 
@@ -22,6 +24,8 @@ xcode-select --install
 scripts/build-app.sh && open build/NotchPal.app
 ```
 
+Liquid Glass needs Xcode 26 or later to build; older versions build the blurred material only.
+
 Running the tests (`swift test`) needs the full Xcode. `Tests/UI` drives the finished app with real mouse events and takes screenshots; it takes over the machine, so it only runs in CI. To try the app on a Mac without a notch, start it with a simulated one:
 
 ```bash
@@ -36,9 +40,11 @@ Apps downloaded from CI or a release are not notarized, so macOS blocks them the
 | --- | --- |
 | Open the notch | Rest the pointer on it, or click it |
 | Arrange a window | Drag it by the title bar up into the notch, then drop it on a layout |
-| Add files | Drag them to the notch, or open it and press the paste button |
+| Add files | Drag them to the notch, or open it and press Paste |
 | Act on some files only | Click them (⌘-click for several); with no selection, buttons act on all |
-| Open Settings | Use the gear in the notch, or open NotchPal again |
+| Take a file off the shelf | Point at it and click the ×; the file itself stays where it is |
+| Turn features on or off | Use the menu bar icon, or Settings |
+| Open Settings | Use the menu bar icon or the gear in the notch, or open NotchPal again |
 
 ### Permissions
 

@@ -91,6 +91,14 @@ struct RootView: View {
             }
             .padding(EdgeInsets(top: 6, leading: 18, bottom: 16, trailing: 18))
             .frame(height: NotchModel.bodyHeight)
+
+            if model.showsNote {
+                ShelfNote(shelf: shelf)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 12)
+                    .frame(height: NotchModel.noteHeight)
+                    .transition(.opacity)
+            }
         }
     }
 }

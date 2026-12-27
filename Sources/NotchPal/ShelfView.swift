@@ -19,7 +19,6 @@ struct ShelfView: View {
                     RoundedRectangle(cornerRadius: 14).strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2))
                 }
             }
-            .overlay(alignment: .bottom) { ShelfNote(shelf: shelf) }
             .animation(.easeOut(duration: 0.15), value: isDropTarget)
 
             if !shelf.items.isEmpty { ShelfActions(shelf: shelf) }
@@ -68,6 +67,7 @@ private struct ActionLabel: View {
             Image(systemName: symbol).font(.system(size: 11, weight: .medium))
             Text(title).font(.system(size: 12, weight: .medium))
         }
+        .fixedSize()
         .padding(.horizontal, 10)
         .frame(height: 26)
     }
@@ -120,50 +120,34 @@ private struct ShelfActions: View {
             .accessibilityLabel("More")
 
             Spacer(minLength: 0)
-            Text(shelf.selection.isEmpty ? "All files" : "\(shelf.targets.count) selected")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            if !shelf.selection.isEmpty {
+                Text("\(shelf.targets.count) selected")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
         }
     }
 }
 
-/// Short-lived result of the last action, shown over the files.
-private struct ShelfNote: View {
+/// Short-lived result of the last action, in a row of its own.
+struct ShelfNote: View {
     let shelf: ShelfStore
 
     var body: some View {
-        Group {
+        HStack(spacing: 6) {
             if shelf.runningConversions > 0 {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text("Converting…")
-                }
-                .modifier(NoteStyle())
+                ProgressView().controlSize(.small)
+                Text("Converting…")
             } else if let message = shelf.message {
-                HStack(spacing: 6) {
-                    Image(systemName: message.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(message.isError ? Color.orange : Color.green)
-                    Text(message.text).lineLimit(2)
-                }
-                .modifier(NoteStyle())
-                .help(message.text)
+                Image(systemName: message.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .foregroundStyle(message.isError ? Color.orange : Color.green)
+                Text(message.text).lineLimit(1).minimumScaleFactor(0.8).help(message.text)
             }
         }
-        .animation(.easeOut(duration: 0.2), value: shelf.message)
-    }
-
-    private struct NoteStyle: ViewModifier {
-        func body(content: Content) -> some View {
-            content
-                .font(.system(size: 11, weight: .medium))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 12))
-                .padding(6)
-                .transition(.opacity)
-        }
+        .font(.system(size: 11, weight: .medium))
+        .frame(maxWidth: .infinity)
     }
 }
 

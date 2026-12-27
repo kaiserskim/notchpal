@@ -130,6 +130,15 @@ func extras() -> AXUIElement? {
     return (attribute(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement])?.first
 }
 func isHelperRunning() -> Bool { !shell("/usr/bin/pgrep", ["-f", "mediaremote-adapter.pl"]).isEmpty }
+/// Width of a button of NotchPal, to notice labels that were cut off.
+func width(_ label: String) -> CGFloat {
+    guard let app = running().first, let e = find(AXUIElementCreateApplication(app.processIdentifier), {
+        attribute($0, kAXDescriptionAttribute) as? String == label || attribute($0, kAXTitleAttribute) as? String == label
+    }), let value = attribute(e, kAXSizeAttribute) else { return 0 }
+    var size = CGSize.zero
+    AXValueGetValue(value as! AXValue, .cgSize, &size)
+    return size.width
+}
 func names(_ url: URL) -> [String] { try! FileManager.default.contentsOfDirectory(atPath: url.path).filter { !$0.hasPrefix(".") }.sorted() }
 func shelfCount() -> Int {
     let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/NotchPal/shelf.json")
@@ -296,6 +305,7 @@ let brightest = (0..<wingImage.pixelsWide).flatMap { x in (0..<wingImage.pixelsH
 check("playing indicator is visible", brightest > 0.7, "\(brightest)")
 print("CPU while music plays: \(cpu())%")
 openNotch(); pause(0.8); shot("16-music")
+let widthsWithMusic = ["Convert", "Copy", "Paste"].map(width)
 clickElement("Pause"); pause(1.5); shot("17-paused")
 check("play/pause reaches the player", commands().contains { ["toggle", "pause"].contains($0) }, "\(commands())")
 clickElement("Next"); pause(1.5)
@@ -317,6 +327,8 @@ check("music helper is running", isHelperRunning())
 chooseFromMenu("Music"); pause(1.5)
 check("turning music off stops the helper", !isHelperRunning())
 openNotch(); pause(0.4); shot("20-files-only"); check("files still work without music", isExpanded() && element("Copy") != nil)
+let widths = ["Convert", "Copy", "Paste"].map(width)
+check("button labels are not cut off beside music", widths == widthsWithMusic && !widths.contains(0), "\(widthsWithMusic) \(widths)")
 move(away); pause(0.9)
 openStatusMenu(); chooseFromMenu("Files"); pause(0.8); openNotch(); pause(0.4)
 check("nothing opens with music and files off", !isExpanded())
@@ -341,6 +353,19 @@ if let f = windows("NotchPal").first(where: { $0.layer == 0 })?.frame { click(CG
 shell("/usr/bin/open", ["-a", "TextEdit", work.appendingPathComponent("window.txt").path]); pause(3)
 grab(); drag(CGPoint(x: midX, y: 60)); drag(CGPoint(x: midX, y: 14)); pause(0.5); shot("23-all-layouts")
 drag(CGPoint(x: 500, y: 600)); release(); pause(0.5)
+// The glass takes on what is behind it, and white text stays readable on it
+func glass() -> CGFloat {
+    let c = pixel(midX, notchHeight + 156 - 9)
+    return 0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent
+}
+script("tell application \"TextEdit\" to set bounds of front window to {60, 40, 960, 700}"); pause(0.6)
+let behind = pixel(midX, notchHeight + 156 - 9).greenComponent
+openNotch(); pause(0.8); shot("23b-over-white")
+let overWhite = glass()
+check("white window is behind the glass", behind > 0.9, "\(behind)")
+check("glass lets the background through", overWhite > 0.1, "\(overWhite)")
+check("text on the glass stays readable", overWhite < 0.46, "\(overWhite)")
+move(away); pause(0.9)
 script("tell application \"TextEdit\" to quit"); pause(1)
 
 // 10. Quit and start again

@@ -10,7 +10,8 @@ struct NotchBackground: View {
         let isClosed = model.mode == .closed
         // Without wings the closed shape must hide completely behind the notch.
         let shape = NotchShape(topRadius: isClosed ? (model.showsWings ? 5 : 0) : 10, bottomRadius: isClosed ? 10 : 28)
-        let notchPart = model.notchSize.height / model.contentSize(for: model.mode).height
+        let height = model.contentSize(for: model.mode).height
+        let notchPart = model.notchSize.height / height
         ZStack {
             if !isClosed { GlassLayer(shape: shape).transition(.opacity) }
             if model.mode == .open, model.showsMusic, let artwork {
@@ -28,7 +29,9 @@ struct NotchBackground: View {
                 stops: [
                     .init(color: .black, location: 0),
                     .init(color: .black, location: min(1, notchPart)),
-                    .init(color: .black.opacity(isClosed ? 1 : 0.35), location: 1),
+                    // Quickly to glass, with just enough black left for white text.
+                    .init(color: .black.opacity(isClosed ? 1 : 0.2), location: min(1, notchPart + 36 / height)),
+                    .init(color: .black.opacity(isClosed ? 1 : 0.2), location: 1),
                 ],
                 startPoint: .top, endPoint: .bottom))
         }
@@ -42,7 +45,7 @@ private struct GlassLayer: View {
     var body: some View {
         #if compiler(>=6.2)
         if #available(macOS 26, *) {
-            Color.clear.glassEffect(.regular.tint(.black.opacity(0.25)), in: shape)
+            Color.clear.glassEffect(.regular, in: shape)
         } else {
             material
         }
