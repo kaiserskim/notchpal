@@ -24,10 +24,40 @@ final class WindowMover {
 
     static var isTrusted: Bool { AXIsProcessTrusted() }
 
+    /// Asks for the permission, and makes sure that something happens. macOS does
+    /// not ask again if it already has an entry for this app, even if that is for
+    /// an earlier build, which looks allowed in System Settings but is not.
     static func requestAccess() {
-        // The literal value of kAXTrustedCheckOptionPrompt.
-        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
+        guard !isTrusted, requestTask == nil else { return }
+        requestTask = Task {
+            defer { requestTask = nil }
+            await removeOldEntry()
+            // The literal value of kAXTrustedCheckOptionPrompt.
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+            try? await Task.sleep(for: .seconds(1))
+            let isAsking = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.accessibility.universalAccessAuthWarn" }
+            if !isTrusted, !isAsking, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                NSWorkspace.shared.open(url)
+            }
+        }
+    }
+    private static var requestTask: Task<Void, Never>?
+
+    /// Only takes a permission away, and only from this app.
+    private static func removeOldEntry() async {
+        guard let identifier = Bundle.main.bundleIdentifier else { return }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        process.arguments = ["reset", "Accessibility", identifier]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        await withCheckedContinuation { continuation in
+            process.terminationHandler = { _ in continuation.resume() }
+            do { try process.run() } catch {
+                process.terminationHandler = nil
+                continuation.resume()
+            }
+        }
     }
 
     /// Height of the screen that defines the global coordinate origin.
@@ -35,19 +65,28 @@ final class WindowMover {
 
     // MARK: Lookup
 
-    /// The frontmost normal window at a point in AppKit coordinates.
-    func window(at location: CGPoint) -> WindowInfo? {
+    /// Normal windows of other apps at a point in AppKit coordinates. More than
+    /// the one in front, because some apps cover the screen with invisible ones.
+    func windows(at location: CGPoint) -> [WindowInfo] {
         let point = ScreenSpace.flip(location, primaryHeight: Self.primaryHeight)
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         let entries = list as? [[String: Any]] ?? []
-        for entry in entries {
+        return Array(entries.lazy.compactMap { entry -> WindowInfo? in
             // Layer 0 is where document windows live; menus, the Dock etc. are elsewhere.
             guard (entry[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
                   ((entry[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0,
-                  let info = Self.info(entry), info.frame.contains(point) else { continue }
-            return info.pid == ProcessInfo.processInfo.processIdentifier ? nil : info
-        }
-        return nil
+                  let info = Self.info(entry), info.frame.contains(point),
+                  info.pid != ProcessInfo.processInfo.processIdentifier else { return nil }
+            return info
+        }.prefix(6))
+    }
+
+    /// Which of these is being dragged. Things attached to a window move along
+    /// with it, but are smaller.
+    func movedWindow(among windows: [WindowInfo]) -> WindowInfo? {
+        windows.filter { window in
+            currentInfo(of: window).map { WindowMotion.classify(from: window.frame, to: $0.frame) == .moved } ?? false
+        }.max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
     }
 
     func currentInfo(of window: WindowInfo) -> WindowInfo? {

@@ -11,7 +11,7 @@ on:
       suite:
         description: Only this suite
         type: choice
-        options: [all, basics, features, settings, models]
+        options: [all, basics, features, settings, models, permission]
   pull_request:
     paths: [".github/workflows/ui-test.yml", "Package.*", "Resources/**", "scripts/**", "Sources/**", "Tests/UI/**", "Vendor/**"]
 
@@ -45,7 +45,7 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(inputs.os && inputs.os != 'all' && format('["{0}"]', inputs.os) || '["macos-15", "macos-26"]') }}
-        suite: ${{ fromJSON(inputs.suite && inputs.suite != 'all' && format('["{0}"]', inputs.suite) || '["basics", "features", "settings", "models"]') }}
+        suite: ${{ fromJSON(inputs.suite && inputs.suite != 'all' && format('["{0}"]', inputs.suite) || '["basics", "features", "settings", "models", "permission"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:

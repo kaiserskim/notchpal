@@ -216,7 +216,7 @@ struct SnapPickerView: View {
     }
 
     private var caption: String {
-        guard model.canMoveWindows else { return "Drop here to let NotchPal move windows" }
+        guard model.canMoveWindows else { return "Needs permission to move windows. Drop here to allow it." }
         return model.hoveredLayout?.title ?? "Drop the window on a layout"
     }
 }

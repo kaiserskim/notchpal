@@ -9,6 +9,9 @@ struct GeneralPage: View {
     @State private var loginError: String?
 
     var body: some View {
+        if settings.windowSnapping || settings.showArrangements || settings.showLevels {
+            PermissionSection(text: "Needs permission to move windows and to handle the volume and brightness keys")
+        }
         Section("Notch") {
             Picker("Open the notch by", selection: $settings.openOnHover) {
                 Text("Pointing at it").tag(true)
@@ -255,7 +258,7 @@ struct LevelsPage: View {
     var body: some View {
         Section { FeatureToggle(.levels, settings) }
         if settings.showLevels {
-            PermissionSection(text: "Needs permission to show brightness and to replace the display of macOS")
+            PermissionSection(text: "Needs permission to handle the volume and brightness keys")
             Section {
                 Toggle("Volume", isOn: $settings.showVolume)
                 Toggle("Brightness", isOn: $settings.showBrightness)
@@ -291,6 +294,7 @@ private struct Footnote: View {
 private struct PermissionSection: View {
     let text: String
     @State private var isTrusted = WindowMover.isTrusted
+    @State private var hasAsked = false
     private let refresh = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -298,9 +302,17 @@ private struct PermissionSection: View {
         if !isTrusted {
             Section {
                 LabeledContent {
-                    Button("Allow…") { WindowMover.requestAccess() }
+                    Button("Allow…") {
+                        hasAsked = true
+                        WindowMover.requestAccess()
+                    }
                 } label: {
-                    Label(text, systemImage: "lock.fill")
+                    Label {
+                        Text(text)
+                        if hasAsked { Text("Turn on NotchPal in System Settings › Privacy & Security › Accessibility.") }
+                    } icon: {
+                        Image(systemName: "lock.fill").accessibilityHidden(true)
+                    }
                 }
             }
             .onReceive(refresh) { _ in isTrusted = WindowMover.isTrusted }

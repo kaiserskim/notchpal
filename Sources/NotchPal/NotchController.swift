@@ -81,7 +81,11 @@ final class NotchController {
     // Drag in progress in another app.
     private var dragStart: CGPoint?
     private var dragPasteboardCount = 0
+    private var windowsAtStart: [WindowInfo] = []
     private var draggedWindow: WindowInfo?
+    /// Where the layouts came up. One of them may be right under the pointer, but
+    /// only counts once the pointer has moved on.
+    private var pickerStart: CGPoint?
 
     // While open.
     private var openedByDrag = false
@@ -326,7 +330,8 @@ final class NotchController {
             dragStart = location
             dragPasteboardCount = NSPasteboard(name: .drag).changeCount
             // Before the drag moves it, because this is the frame to go back to.
-            draggedWindow = settings.windowSnapping ? windows.window(at: location) : nil
+            windowsAtStart = settings.windowSnapping ? windows.windows(at: location) : []
+            draggedWindow = nil
             if isOnClosedNotch(location) {
                 // A click on an island opens something of macOS. Pointing at it is ours.
                 if geometry?.kind == .notch || !settings.openOnHover { open(byDrag: false) } else { waitsForPointerToLeave = true }
@@ -367,7 +372,7 @@ final class NotchController {
     }
 
     private func pointerDragged(_ location: CGPoint) {
-        guard let geometry, dragStart != nil else { return }
+        guard let geometry, let dragStart else { return }
 
         if model.mode == .windows {
             updateHoveredLayout(location)
@@ -376,10 +381,11 @@ final class NotchController {
         guard model.mode == .closed, geometry.fileTrigger.contains(location) else { return }
 
         let pasteboard = NSPasteboard(name: .drag)
-        if pasteboard.changeCount != dragPasteboardCount {
-            if settings.showFiles, DropContainerView.canAccept(pasteboard) { open(byDrag: true) }
-        } else if geometry.windowTrigger.contains(location), let window = draggedWindow, let now = windows.currentInfo(of: window),
-                  WindowMotion.classify(from: window.frame, to: now.frame) == .moved {
+        if pasteboard.changeCount != dragPasteboardCount, DropContainerView.canAccept(pasteboard) {
+            if settings.showFiles { open(byDrag: true) }
+        } else if geometry.isWindowTrigger(location, from: dragStart), let window = windows.movedWindow(among: windowsAtStart) {
+            draggedWindow = window
+            pickerStart = location
             model.picker = picker(canRestore: windows.canRestore(window), showsAll: settings.showAllLayouts)
             model.canMoveWindows = WindowMover.isTrusted
             setMode(.windows)
@@ -396,12 +402,15 @@ final class NotchController {
             setMode(.closed)
             return
         }
-        guard model.canMoveWindows else { return }
+        if let start = pickerStart {
+            guard hypot(location.x - start.x, location.y - start.y) > 12 else { return }
+            pickerStart = nil
+        }
         let point = CGPoint(x: location.x - frame.minX, y: frame.maxY - location.y)
         let layout = model.picker.layout(at: point)
         guard layout != model.hoveredLayout else { return }
         model.hoveredLayout = layout
-        if let layout, let target = targetFrame(for: layout) {
+        if model.canMoveWindows, let layout, let target = targetFrame(for: layout) {
             if settings.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
             preview.show(ScreenSpace.flip(target, primaryHeight: WindowMover.primaryHeight), below: panel)
         } else {
@@ -426,7 +435,7 @@ final class NotchController {
         preview.hide()
         setMode(.closed)
         if needsPermission {
-            WindowMover.requestAccess()
+            if layout != nil { WindowMover.requestAccess() }
         } else if let layout, let target = targetFrame(for: layout), let window = draggedWindow, let visibleArea {
             windows.move(window, to: target, within: visibleArea, isRestore: layout == .restore)
         }

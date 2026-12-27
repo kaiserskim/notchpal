@@ -38,7 +38,7 @@ The MacBook Pro of late 2026 has a floating Dynamic Island in place of the notch
 
 Only do this with a copy from this page. If you would rather not trust a download, build it yourself as described below.
 
-**Updating:** NotchPal cannot tell you about new versions, because it never goes online. Quit it, replace it with the new version, and allow it again as above. If moving windows or the volume and brightness keys stop working, remove NotchPal from System Settings › Privacy & Security › Accessibility and add it again.
+**Updating:** NotchPal cannot tell you about new versions, because it never goes online. Quit it, replace it with the new version, and allow it again as above. Then click **Allow…** in its Settings and turn NotchPal on again in the list that opens.
 
 ## Build
 
@@ -64,7 +64,7 @@ open --env NOTCHPAL_SIMULATE_NOTCH=1 build/NotchPal.app
 | --- | --- |
 | Open the notch | Rest the pointer on it, or click it |
 | Switch between features | Click a tab to the left of the notch |
-| Arrange a window | Drag it by the title bar up into the notch, then drop it on a layout |
+| Arrange a window | Drag it by the title bar up to the notch, then drop it on a layout |
 | Add files | Drag them to the notch, or open it and press Paste |
 | Act on some files only | Click them (⌘-click for several); with no selection, buttons act on all |
 | Take a file off the shelf | Point at it and click the ×; the file itself stays where it is |
@@ -81,7 +81,7 @@ open --env NOTCHPAL_SIMULATE_NOTCH=1 build/NotchPal.app
 
 ### Permissions
 
-- **Accessibility** is needed to move other apps' windows, and to handle the volume and brightness keys. NotchPal only asks macOS for the special keys of the top row; what you type is never sent to it. Builds signed ad hoc, the default, lose this permission with every new version: remove NotchPal from the list in System Settings and add it again, or sign with your own certificate using `SIGN_IDENTITY="Apple Development: …" scripts/build-app.sh`.
+- **Accessibility** is needed to move other apps' windows, and to handle the volume and brightness keys. NotchPal only asks macOS for the special keys of the top row; what you type is never sent to it. Builds signed ad hoc, the default, lose this permission with every new version: click Allow… in Settings and turn NotchPal on again, or sign with your own certificate using `SIGN_IDENTITY="Apple Development: …" scripts/build-app.sh`.
 - **Automation** is asked for only if Pages, Numbers or Keynote is used for a conversion.
 
 ### Volume and brightness

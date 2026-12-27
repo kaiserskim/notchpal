@@ -38,7 +38,11 @@ final class GeometryTests: XCTestCase {
                 XCTAssertEqual(geometry.contentTop, frame.maxY, name)
                 let picker = SnapPicker(notchHeight: inset, canRestore: true, showsAll: true)
                 XCTAssertTrue(frame.contains(geometry.contentFrame(size: picker.size)), "picker must fit on \(name)")
-                XCTAssertGreaterThanOrEqual(geometry.windowTrigger.width, 185, name)
+                // Far enough up for the window to stop at the menu bar, wherever its title bar was grabbed.
+                for depth in stride(from: CGFloat(0), through: inset + 30, by: 6) {
+                    let point = CGPoint(x: geometry.notch.midX + 60, y: frame.maxY - depth)
+                    XCTAssertTrue(geometry.isWindowTrigger(point, from: CGPoint(x: point.x, y: point.y - 100)), "\(name), \(depth)")
+                }
             }
         }
     }
@@ -59,7 +63,8 @@ final class GeometryTests: XCTestCase {
             XCTAssertTrue(geometry.contains(CGPoint(x: 755, y: y), content: content), "\(y)")
         }
         XCTAssertFalse(geometry.contains(CGPoint(x: 600, y: 980), content: content), "a menu beside it")
-        XCTAssertGreaterThanOrEqual(geometry.windowTrigger.width, 185)
+        let titleBar = CGPoint(x: 700, y: 993 - 45 - 14)
+        XCTAssertTrue(geometry.isWindowTrigger(titleBar, from: CGPoint(x: 700, y: 600)))
     }
 
     func testIslandAtEveryScalingAndWithHiddenMenuBar() throws {
@@ -100,8 +105,11 @@ final class GeometryTests: XCTestCase {
         XCTAssertTrue(NotchGeometry.hitArea(geometry.notch).contains(topEdge))
         XCTAssertTrue(geometry.fileTrigger.contains(CGPoint(x: 756, y: 920)))
         XCTAssertFalse(geometry.fileTrigger.contains(CGPoint(x: 756, y: 900)))
-        XCTAssertTrue(geometry.windowTrigger.contains(topEdge))
-        XCTAssertFalse(geometry.windowTrigger.contains(CGPoint(x: 756, y: 936)), "middle of a title bar below the menu bar")
+        XCTAssertTrue(geometry.isWindowTrigger(topEdge, from: CGPoint(x: 756, y: 936)))
+        let titleBar = CGPoint(x: 756, y: 936)
+        XCTAssertFalse(geometry.isWindowTrigger(titleBar, from: CGPoint(x: 300, y: 936)), "moved along the menu bar")
+        XCTAssertTrue(geometry.isWindowTrigger(titleBar, from: CGPoint(x: 300, y: 700)), "came from below")
+        XCTAssertFalse(geometry.isWindowTrigger(CGPoint(x: 500, y: 936), from: CGPoint(x: 300, y: 700)), "beside the notch")
     }
 
     let visible = CGRect(x: 0, y: 33, width: 1512, height: 880)

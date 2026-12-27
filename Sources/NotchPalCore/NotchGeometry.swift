@@ -91,8 +91,12 @@ public struct NotchGeometry: Equatable, Sendable {
     /// Dragged files open the notch from a little way off.
     public var fileTrigger: CGRect { trigger(side: 50, below: 36) }
 
-    /// Tighter than for files: the pointer must go up into the notch itself.
-    /// Title bars of windows at the top of the screen are just below it, and
-    /// moving those sideways should not bring up the layouts.
-    public var windowTrigger: CGRect { trigger(side: 10, below: 4) }
+    /// Tighter than for files: title bars of windows at the top of the screen are
+    /// just below the notch, and moving those sideways should not bring up the
+    /// layouts. A window that comes from below stops at the menu bar, with the
+    /// pointer on its title bar, so then that is close enough.
+    public func isWindowTrigger(_ point: CGPoint, from start: CGPoint) -> Bool {
+        trigger(side: 10, below: 4).contains(point)
+            || (point.y - start.y >= 40 && trigger(side: 30, below: 32).contains(point))
+    }
 }
