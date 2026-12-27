@@ -10,20 +10,22 @@ func capture(_ r: CGRect) -> NSBitmapImageRep {
     shell("/usr/sbin/screencapture", ["-x", "-R\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))", url.path])
     return NSBitmapImageRep(data: try! Data(contentsOf: url))!
 }
-/// How many pixels differ outside of the camera, which hides what is behind it.
-func differences(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep, in area: CGRect, camera: CGPath) -> Int {
+let edge = [CGPoint.zero] + (0..<16).map { CGPoint(x: cos(CGFloat($0) * .pi / 8), y: sin(CGFloat($0) * .pi / 8)) }
+/// Where pixels differ outside of the camera, which hides what is behind it.
+func differences(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep, in area: CGRect, camera: CGPath) -> [CGPoint] {
     let scale = CGFloat(a.pixelsWide) / area.width
-    var count = 0
+    var found: [CGPoint] = []
     for y in 0..<a.pixelsHigh {
         for x in 0..<a.pixelsWide {
             let p = CGPoint(x: area.minX + (CGFloat(x) + 0.5) / scale, y: area.minY + (CGFloat(y) + 0.5) / scale)
-            // Half a point for the soft edge of the camera itself.
-            if [(0, 0), (0.6, 0), (-0.6, 0), (0, -0.6), (0.4, -0.4), (-0.4, -0.4)].contains(where: { camera.contains(CGPoint(x: p.x + $0.0, y: p.y + $0.1)) }) { continue }
+            // One point for the soft edge of the camera itself, which is a window
+            // here, and those start at whole points.
+            if edge.contains(where: { camera.contains(CGPoint(x: p.x + $0.x, y: p.y + $0.y)) }) { continue }
             guard let c = a.colorAt(x: x, y: y), let d = b.colorAt(x: x, y: y) else { continue }
-            if abs(c.redComponent - d.redComponent) + abs(c.greenComponent - d.greenComponent) + abs(c.blueComponent - d.blueComponent) > 0.12 { count += 1 }
+            if abs(c.redComponent - d.redComponent) + abs(c.greenComponent - d.greenComponent) + abs(c.blueComponent - d.blueComponent) > 0.12 { found.append(p) }
         }
     }
-    return count
+    return found
 }
 
 shell("/usr/bin/open", ["--env", "PLAYER_LOG=\(work.path)/player.log", work.appendingPathComponent("FakePlayer.app").path]); pause(2)
@@ -53,13 +55,13 @@ for (index, model) in models.enumerated() {
     launch(notch: "\(w)x\(h)x\(model.menuBar)"); pause(0.5)
     let extra = differences(before, capture(area), in: area, camera: camera)
     shot("9\(index)-\(model.name)-1-closed")
-    check("nothing shows around the camera", extra == 0, "\(extra) pixels")
+    check("nothing shows around the camera", extra.isEmpty, "\(extra.count) pixels \(extra.prefix(12))")
     quit(); shell("/usr/bin/defaults", ["write", "app.notchpal.NotchPal", "showMusicInNotch", "-bool", "YES"])
     launch(notch: "\(w)x\(h)x\(model.menuBar)"); pause(1.5)
     shot("9\(index)-\(model.name)-2-music")
     if isIsland {
         let withMusic = differences(before, capture(area), in: area, camera: camera)
-        check("leaves music to the island of macOS", withMusic == 0, "\(withMusic) pixels")
+        check("leaves music to the island of macOS", withMusic.isEmpty, "\(withMusic.count) pixels \(withMusic.prefix(12))")
     }
 
     openNotch(); pause(0.4); shot("9\(index)-\(model.name)-3-open")

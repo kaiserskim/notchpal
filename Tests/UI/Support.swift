@@ -58,6 +58,9 @@ func move(_ p: CGPoint) { glide(to: p, .mouseMoved) }
 func click(_ p: CGPoint) { move(p); pause(0.1); post(.leftMouseDown, p); pause(0.05); post(.leftMouseUp, p); pause(0.3) }
 func press(_ p: CGPoint) { move(p); pause(0.2); post(.leftMouseDown, p); pause(0.25) }
 func drag(_ p: CGPoint, steps: Int = 40) { glide(to: p, .leftMouseDragged, steps: steps) }
+func scroll(_ lines: Int32) {
+    CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0)!.post(tap: .cghidEventTap)
+}
 func release() { post(.leftMouseUp, pointer) }
 let away = CGPoint(x: 30, y: screen.maxY - 200)
 
@@ -180,8 +183,8 @@ func setting(_ label: String, inSidebar: Bool = false) -> CGPoint? {
         guard [kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute].contains(where: { attribute(e, $0) as? String == label }),
               attribute(e, kAXPositionAttribute) != nil, attribute(e, kAXSizeAttribute) != nil else { return false }
         let p = center(e)
-        // The title of the window has the same text as some rows.
-        return p.x > f.minX && p.x < f.maxX && (p.x < f.minX + 220) == inSidebar && !(p.y > f.minY && p.y < f.minY + 52)
+        // The window and its title have the same text as some rows.
+        return attribute(e, kAXRoleAttribute) as? String != kAXWindowRole && p.x > f.minX && p.x < f.maxX && (p.x < f.minX + 220) == inSidebar && !(p.y > f.minY && p.y < f.minY + 52)
     }.map(center)
 }
 /// Controls of a window in the background only react to the second click.
@@ -208,7 +211,7 @@ func row(_ label: String) -> CGPoint? {
         for _ in 0..<10 {
             if let p = visible() { return p }
             move(CGPoint(x: f.maxX - 140, y: f.midY))
-            CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: direction, wheel2: 0, wheel3: 0)!.post(tap: .cghidEventTap)
+            scroll(direction)
             pause(0.25)
         }
     }

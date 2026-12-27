@@ -23,7 +23,7 @@ struct SettingsPreview: View {
         .frame(height: Self.height)
         .saturation(isOn ? 1 : 0)
         .opacity(isOn ? 1 : 0.55)
-        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .listRowInsets(EdgeInsets())
         .environment(\.colorScheme, .dark)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: settings.tabs)
@@ -61,7 +61,8 @@ struct SettingsPreview: View {
     }
 
     private func open(_ tab: NotchTab, width: CGFloat = 330, @ViewBuilder content: () -> some View) -> some View {
-        VStack(spacing: 0) {
+        let shape = NotchShape(topRadius: 5, bottomRadius: 17)
+        return VStack(spacing: 0) {
             HStack(spacing: 7) {
                 ForEach(settings.tabs) { item in
                     Image(systemName: item.symbol)
@@ -78,11 +79,12 @@ struct SettingsPreview: View {
         }
         .frame(width: width, height: 122)
         .background {
-            let shape = NotchShape(topRadius: 5, bottomRadius: 17)
             shape.fill(LinearGradient(stops: [.init(color: .black, location: 0.12), .init(color: .black.opacity(0.62), location: 0.45)],
                                       startPoint: .top, endPoint: .bottom))
             shape.stroke(.white.opacity(0.12), lineWidth: 0.5)
         }
+        // The colors of the album end where the notch does.
+        .clipShape(shape)
     }
 
     private func symbol(_ tab: NotchTab) -> some View {

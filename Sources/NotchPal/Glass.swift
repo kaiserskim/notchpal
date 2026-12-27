@@ -28,13 +28,12 @@ struct NotchBackground: View {
         ZStack {
             if !isClosed || isIsland { GlassLayer(shape: shape).transition(.opacity) }
             if model.mode == .open, model.tab == .music, let artwork {
-                // A hint of the album's colors behind the player.
-                Image(nsImage: artwork)
-                    .resizable()
-                    .frame(width: 280, height: 200)
-                    .blur(radius: 50)
-                    .opacity(0.4)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                // A hint of the album's colors behind the player. An overlay, because
+                // it is taller than the notch and must not make that any larger.
+                Color.clear
+                    .overlay(alignment: .leading) {
+                        Image(nsImage: artwork).resizable().frame(width: 280, height: 200).blur(radius: 50).opacity(0.4)
+                    }
                     .clipShape(shape)
                     .transition(.opacity)
             }

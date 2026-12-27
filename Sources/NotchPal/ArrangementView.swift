@@ -64,8 +64,10 @@ private struct ArrangementCard: View {
                     .onExitCommand { store.renaming = nil }
                     .onAppear {
                         name = arrangement.name
-                        isNaming = true
+                        takeKeyboard()
                     }
+                    // The panel may only get the keyboard after the field is there.
+                    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in takeKeyboard() }
             } else {
                 Text(arrangement.name).lineLimit(1).truncationMode(.middle)
             }
@@ -84,6 +86,12 @@ private struct ArrangementCard: View {
             Divider()
             Button("Remove") { store.remove(arrangement) }
         }
+    }
+
+    /// Asking for the focus again only does something if it was given up before.
+    private func takeKeyboard() {
+        isNaming = false
+        Task { isNaming = true }
     }
 }
 

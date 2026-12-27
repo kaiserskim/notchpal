@@ -34,6 +34,7 @@ struct LevelWings: View {
                 .padding(.horizontal, 14)
         }
         .foregroundStyle(Color.white)
+        .frame(maxHeight: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(level.title)
         .accessibilityValue("\(level.percent)%")

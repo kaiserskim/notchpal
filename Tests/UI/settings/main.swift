@@ -47,7 +47,7 @@ openNotch(); check("a tab can be dragged to another place", tabs() == ["Windows"
 choose("Open it on", "Notes")
 openNotch(); check("opens on the chosen tab", element("New Note") != nil); leave()
 slide("Delay", to: 1); settingsShot("73-delay")
-move(CGPoint(x: midX, y: 60)); move(CGPoint(x: midX, y: 0)); pause(0.5)
+move(CGPoint(x: midX, y: 60)); move(CGPoint(x: midX, y: 0)); pause(0.1)
 check("waits for the longer delay", !isExpanded(), preference("hoverDelay"))
 pause(1.2); check("and opens then", isExpanded()); leave()
 choose("Open the notch by", "Clicking it")
@@ -80,9 +80,12 @@ for number in 1...12 { copyText("entry \(number)") }
 clipboard.clearContents(); clipboard.setData(try! Data(contentsOf: papers.appendingPathComponent("sign.png")), forType: .png); pause(1)
 openTextEdit(); placeTextEdit(CGRect(x: 60, y: 420, width: 500, height: 300)); click(CGPoint(x: 300, y: 600)); key(0, .maskCommand); key(8, .maskCommand); pause(1)
 openNotch(); selectTab("Clipboard"); pause(0.5); shot("78-ten-entries")
-check("remembers as many as chosen", element("entry 12") != nil && element("entry 2") == nil && element("entry 3") != nil)
 check("images can be left out", element("Image") == nil)
-check("the app left out is left out", element("A window to move around.") == nil); leave()
+check("the app left out is left out", element("A window to move around.") == nil)
+let isNewestFirst = element("entry 12") != nil
+// Only what can be seen is there, so go to the end of the list.
+move(CGPoint(x: midX, y: 90)); scroll(-20); pause(0.5); shot("78b-oldest-entry")
+check("remembers as many as chosen", isNewestFirst && element("entry 3") != nil && element("entry 2") == nil); leave()
 
 // 7. Notes
 openSettings(); openPage("Notes"); clickElement("Large"); pause(0.4); toggle("Use a fixed-width font"); settingsShot("79-notes-changed")

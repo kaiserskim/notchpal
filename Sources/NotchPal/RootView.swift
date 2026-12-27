@@ -64,7 +64,8 @@ struct RootView: View {
             content.clipped()
         }
         .opacity(model.isAtRest && model.kind == .island ? 0 : 1)
-        .frame(width: size.width, height: size.height)
+        // From the top, so that nothing that is too large can push the tabs up.
+        .frame(width: size.width, height: size.height, alignment: .top)
         // Room for the shadow, and for an animation to overshoot.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()

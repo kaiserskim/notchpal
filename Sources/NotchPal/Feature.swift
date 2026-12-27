@@ -49,7 +49,8 @@ enum Feature: CaseIterable, Identifiable {
         case .clipboard: return .teal
         case .notes: return .orange
         case .arrangements, .layouts: return .indigo
-        case .levels: return .gray
+        // Not gray, which stands for a feature that is off.
+        case .levels: return .green
         }
     }
 
