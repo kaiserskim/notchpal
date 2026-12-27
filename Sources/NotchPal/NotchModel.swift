@@ -3,13 +3,22 @@ import Foundation
 import NotchPalCore
 import Observation
 
+/// The open notch shows one feature at a time.
+enum NotchTab: String, CaseIterable, Identifiable {
+    case music, files
+
+    var id: Self { self }
+    var title: String { self == .music ? "Music" : "Files" }
+    var symbol: String { self == .music ? "music.note" : "tray.full" }
+}
+
 /// What the notch is currently showing.
 @MainActor
 @Observable
 final class NotchModel {
     enum Mode: Equatable {
         case closed
-        /// Music and shelf.
+        /// Music or files.
         case open
         /// Layout picker, shown while a window is being dragged.
         case windows
@@ -24,26 +33,21 @@ final class NotchModel {
     var canMoveWindows = true
     /// Album cover beside the closed notch.
     var showsWings = false
-    /// Which parts the open notch has.
-    var showsMusic = false
-    var showsFiles = true
+    /// Features that are turned on, and the one on show.
+    var tabs = NotchTab.allCases
+    var tab = NotchTab.music
     /// An extra row for the result of the last action.
     var showsNote = false
 
     static let bodyHeight: CGFloat = 156
     static let noteHeight: CGFloat = 36
-    static let musicWidth: CGFloat = 290
-    static let maximumWidth: CGFloat = 690
+    /// Room on each side of the notch, enough for the tabs.
+    static let sideWidth: CGFloat = 156
 
     var wingWidth: CGFloat { showsWings ? notchSize.height + 6 : 0 }
 
-    private var openWidth: CGFloat {
-        switch (showsMusic, showsFiles) {
-        case (true, true): return Self.maximumWidth
-        case (false, true): return 460
-        default: return 340
-        }
-    }
+    /// The same for every tab, so that nothing moves when switching.
+    var openWidth: CGFloat { notchSize.width + 2 * Self.sideWidth }
 
     func contentSize(for mode: Mode) -> CGSize {
         switch mode {

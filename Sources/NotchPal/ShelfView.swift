@@ -42,7 +42,7 @@ struct ShelfView: View {
 
     private var files: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
+            LazyHStack(spacing: 4) {
                 ForEach(shelf.items) { ShelfItemView(item: $0, shelf: shelf) }
             }
             .padding(.horizontal, 6)
@@ -158,15 +158,26 @@ struct ShelfItemView: View {
     @State private var isHovered = false
 
     private var isSelected: Bool { shelf.selection.contains(item.id) }
-    private var image: NSImage { thumbnail ?? NSWorkspace.shared.icon(forFile: item.url.path) }
+    /// Thumbnails from before the notch was last closed.
+    private static let thumbnails = {
+        let cache = NSCache<NSURL, NSImage>()
+        cache.countLimit = 200
+        return cache
+    }()
 
     var body: some View {
         VStack(spacing: 4) {
-            Image(nsImage: image)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-                .frame(width: 46, height: 46)
+            Group {
+                if let image = thumbnail ?? Self.thumbnails.object(forKey: item.url as NSURL) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(width: 46, height: 46)
             Text(item.url.lastPathComponent)
                 .font(.system(size: 10))
                 .lineLimit(1)
@@ -180,7 +191,7 @@ struct ShelfItemView: View {
                 onClick: { extend in select(extend: extend) },
                 onOpen: { shelf.open(item) },
                 dragURLs: { isSelected ? shelf.targets.map(\.url) : [item.url] },
-                dragImage: { image },
+                dragImage: { thumbnail ?? NSWorkspace.shared.icon(forFile: item.url.path) },
                 menu: makeMenu)
         }
         .overlay(alignment: .topTrailing) {
@@ -240,7 +251,9 @@ struct ShelfItemView: View {
 
     private func loadThumbnail() async {
         let request = QLThumbnailGenerator.Request(
-            fileAt: item.url, size: CGSize(width: 48, height: 48), scale: 2, representationTypes: .thumbnail)
-        thumbnail = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+            fileAt: item.url, size: CGSize(width: 48, height: 48), scale: 2, representationTypes: [.icon, .thumbnail])
+        guard let image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage else { return }
+        thumbnail = image
+        Self.thumbnails.setObject(image, forKey: item.url as NSURL)
     }
 }

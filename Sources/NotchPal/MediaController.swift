@@ -21,6 +21,7 @@ final class MediaController {
     private(set) var isUnavailable = false
 
     @ObservationIgnored private var process: Process?
+    @ObservationIgnored private var artworkTask: Task<Void, Never>?
     @ObservationIgnored private var failures = 0
     /// Nil while music is turned off. Tells the current helper process from
     /// earlier ones that are still shutting down.
@@ -34,10 +35,18 @@ final class MediaController {
         return [script.path, framework.path]
     }
 
+    private static let streamArguments = ["stream", "--micros", "--debounce=50"]
+
     func start() {
         guard session == nil else { return }
         failures = 0
         launch()
+        // Helpers live on if NotchPal was forced to quit. Launchd then becomes
+        // their parent, which tells them from the one that was just started.
+        // The full path leaves alone other apps that use the same helper.
+        guard let script = Self.baseArguments?.first else { return }
+        let leftover = NSRegularExpression.escapedPattern(for: script) + " .* " + Self.streamArguments.joined(separator: " ")
+        Task { try? await ToolRunner.run(ToolCommand(executable: "/usr/bin/pkill", arguments: ["-P", "1", "-f", "--", leftover]), timeout: 10) }
     }
 
     private func launch() {
@@ -50,7 +59,8 @@ final class MediaController {
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
-        process.arguments = base + ["stream", "--micros", "--debounce=50"]
+        process.arguments = base + Self.streamArguments
+        process.environment = ToolRunner.environment
         process.standardInput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         let pipe = Pipe()
@@ -82,7 +92,7 @@ final class MediaController {
         process?.terminate()
         process = nil
         nowPlaying = nil
-        artwork = nil
+        setArtwork(nil)
         isUnavailable = false
     }
 
@@ -90,17 +100,29 @@ final class MediaController {
         guard session == self.session else { return }
         failures = 0
         isUnavailable = false
-        if track?.artwork != nowPlaying?.artwork {
-            artwork = track?.artwork.flatMap(NSImage.init(data:))
-        }
+        if track?.artwork != nowPlaying?.artwork { setArtwork(track?.artwork) }
         nowPlaying = track
+    }
+
+    /// The previous cover stays until the new one has been decoded.
+    private func setArtwork(_ data: Data?) {
+        artworkTask?.cancel()
+        guard let data else {
+            artwork = nil
+            return
+        }
+        artworkTask = Task { [weak self] in
+            let image = await Task.detached(priority: .userInitiated) { Artwork.decode(data) }.value
+            guard !Task.isCancelled else { return }
+            self?.artwork = image.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+        }
     }
 
     private func streamEnded(session: Int) {
         guard session == self.session else { return }
         process = nil
         nowPlaying = nil
-        artwork = nil
+        setArtwork(nil)
         failures += 1
         guard failures <= 5 else {
             isUnavailable = true
@@ -122,7 +144,7 @@ final class MediaController {
         // Reflect the change right away; the stream confirms it shortly after.
         nowPlaying?.elapsedAtTimestamp = seconds
         nowPlaying?.timestamp = Date()
-        run(["seek", String(Int(max(0, seconds) * 1_000_000))])
+        run(["seek", String(seekPosition(seconds))])
     }
 
     private func run(_ arguments: [String]) {

@@ -94,13 +94,18 @@ final class NotchController {
 
     func start() {
         let container = DropContainerView(frame: .zero)
-        container.onDragChange = { [weak self] inside in self?.model.isDropTarget = inside }
+        container.onDragChange = { [weak self] inside in
+            self?.model.isDropTarget = inside
+            if inside { self?.settings.selectedTab = .files }
+        }
         container.onDrop = { [weak self] pasteboard in
             guard let self, self.settings.showFiles else { return false }
             self.openedByDrag = false
             return self.shelf.add(from: pasteboard)
         }
-        let root = RootView(model: model, media: media, shelf: shelf, openSettings: { [weak self] in
+        let root = RootView(model: model, media: media, shelf: shelf, selectTab: { [settings] tab in
+            settings.selectedTab = tab
+        }, openSettings: { [weak self] in
             self?.close()
             self?.openSettings()
         })
@@ -154,7 +159,7 @@ final class NotchController {
         model.picker = SnapPicker(notchHeight: geometry.notch.height, canRestore: true)
         // The panel always has room for the largest state; SwiftUI animates inside it.
         let picker = SnapPicker(notchHeight: geometry.notch.height, canRestore: true, showsAll: true).size
-        let size = CGSize(width: max(picker.width, NotchModel.maximumWidth) + 80,
+        let size = CGSize(width: max(picker.width, model.openWidth) + 80,
                           height: max(picker.height, geometry.notch.height + NotchModel.bodyHeight + NotchModel.noteHeight) + 50)
         panel.setFrame(geometry.contentFrame(size: size), display: true)
         panel.orderFrontRegardless()
@@ -162,17 +167,19 @@ final class NotchController {
 
     /// Keeps the size of the notch in step with what there is to show.
     private func trackContent() {
-        let (wings, music, files, note) = withObservationTracking {
+        let (wings, tabs, selected, hasNote) = withObservationTracking {
             (settings.showMusic && settings.showMusicInNotch && media.nowPlaying?.isPlaying == true,
-             settings.showMusic && (media.nowPlaying != nil || media.isUnavailable),
-             settings.showFiles,
-             settings.showFiles && (shelf.message != nil || shelf.runningConversions > 0))
+             NotchTab.allCases.filter { $0 == .music ? settings.showMusic : settings.showFiles },
+             settings.selectedTab,
+             (shelf.message != nil || shelf.runningConversions > 0))
         } onChange: { [weak self] in
             Task { @MainActor in self?.trackContent() }
         }
         if model.showsWings != wings { model.showsWings = wings }
-        if model.showsMusic != music { model.showsMusic = music }
-        if model.showsFiles != files { model.showsFiles = files }
+        if model.tabs != tabs { model.tabs = tabs }
+        let tab = tabs.contains(selected) ? selected : tabs.first ?? selected
+        if model.tab != tab { model.tab = tab }
+        let note = hasNote && tab == .files
         if model.showsNote != note { model.showsNote = note }
     }
 
@@ -189,6 +196,7 @@ final class NotchController {
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pointerMoved(NSEvent.mouseLocation) }
         }
+        timer.tolerance = 0.05
         RunLoop.main.add(timer, forMode: .common)
         activeTimer = timer
     }
@@ -317,6 +325,7 @@ final class NotchController {
         hoverTask?.cancel()
         hoverTask = nil
         openedByDrag = byDrag
+        if byDrag { settings.selectedTab = .files }
         pressBeganInside = false
         wasPressed = NSEvent.pressedMouseButtons != 0
         outsideSince = nil
@@ -330,6 +339,8 @@ final class NotchController {
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
+        // Lets the system combine this with other work.
+        timer.tolerance = 0.025
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
         poll()
@@ -359,7 +370,7 @@ final class NotchController {
         wasPressed = pressed
 
         // Let clicks beside the visible content reach whatever is behind it.
-        panel.ignoresMouseEvents = !inside
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
 
         // Stay open during a menu, or while dragging a file out or scrubbing.
         if inside || isTrackingMenu || (pressed && pressBeganInside) {

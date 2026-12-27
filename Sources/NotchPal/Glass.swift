@@ -22,11 +22,11 @@ struct NotchBackground: View {
         let notchPart = model.notchSize.height / height
         ZStack {
             if !isClosed { GlassLayer(shape: shape).transition(.opacity) }
-            if model.mode == .open, model.showsMusic, let artwork {
+            if model.mode == .open, model.tab == .music, let artwork {
                 // A hint of the album's colors behind the player.
                 Image(nsImage: artwork)
                     .resizable()
-                    .frame(width: 240, height: 200)
+                    .frame(width: 280, height: 200)
                     .blur(radius: 50)
                     .opacity(0.4)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

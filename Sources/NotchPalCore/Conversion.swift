@@ -114,9 +114,43 @@ public struct ToolCommand: Equatable, Sendable {
     public var executable: String
     public var arguments: [String]
 
+    /// For messages.
+    public var name: String
+
     public init(executable: String, arguments: [String]) {
         self.executable = executable
         self.arguments = arguments
+        name = URL(fileURLWithPath: executable).lastPathComponent
+    }
+
+    /// The same command without network access, so that a document cannot report
+    /// back that it was opened, and without write access to anything but
+    /// temporary folders. sandbox-exec is marked as deprecated, but there is no
+    /// other way to confine a tool that is not one's own.
+    public func sandboxed(writingTo directory: URL) -> ToolCommand {
+        let profile = """
+        (version 1)
+        (allow default)
+        (deny network* (remote ip) (local ip))
+        (deny network-outbound (literal "/private/var/run/mDNSResponder"))
+        (deny appleevent-send)
+        (deny file-write*)
+        (allow file-write* (subpath (param "OUTPUT")) (subpath "/private/var/folders") (subpath "/dev"))
+        ; LibreOffice puts a lock there and first checks that it can.
+        (allow file-write* (literal "/private/tmp") (regex #"^/private/tmp/OSL_PIPE_"))
+        """
+        var command = ToolCommand(
+            executable: "/usr/bin/sandbox-exec",
+            arguments: ["-p", profile, "-D", "OUTPUT=\(Self.realPath(directory))", executable] + arguments)
+        command.name = name
+        return command
+    }
+
+    /// The sandbox compares paths after following all links, including /var.
+    private static func realPath(_ url: URL) -> String {
+        guard let path = realpath(url.path, nil) else { return url.path }
+        defer { free(path) }
+        return String(cString: path)
     }
 
     public static func textutil(input: URL, output: URL, to format: FileFormat) -> ToolCommand {

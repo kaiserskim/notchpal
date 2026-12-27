@@ -10,6 +10,9 @@ cd "$(dirname "$0")/.."
 [ "$(uname)" = Darwin ] || { echo "NotchPal can only be built on macOS." >&2; exit 1; }
 
 IDENTITY="${SIGN_IDENTITY:--}"
+if [[ -n "${VERSION:-}" && ! "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+    echo "VERSION must look like 1.2.3" >&2; exit 1
+fi
 APP=build/NotchPal.app
 CONTENTS="$APP/Contents"
 ADAPTER=Vendor/mediaremote-adapter
@@ -36,7 +39,8 @@ echo "Building the media helper"
 SOURCES=()
 while IFS= read -r file; do SOURCES+=("$file"); done \
     < <(find "$ADAPTER/src/adapter" "$ADAPTER/src/private" "$ADAPTER/src/utility" -name '*.m')
-clang -dynamiclib -fobjc-arc -fvisibility=default -O2 -arch arm64 -mmacosx-version-min=14.0 \
+clang -dynamiclib -fobjc-arc -fvisibility=default -O2 \
+    -fstack-protector-strong -D_FORTIFY_SOURCE=2 -arch arm64 -mmacosx-version-min=14.0 \
     -I"$ADAPTER/include" -I"$ADAPTER/src" \
     -framework Foundation -framework AppKit -framework UniformTypeIdentifiers \
     -install_name @rpath/MediaRemoteAdapter.framework/Versions/A/MediaRemoteAdapter \
@@ -60,8 +64,10 @@ ln -s Versions/Current/MediaRemoteAdapter "$FRAMEWORK/MediaRemoteAdapter"
 ln -s Versions/Current/Resources "$FRAMEWORK/Resources"
 
 echo "Signing"
-OPTIONS=(--force --sign "$IDENTITY")
-if [ "$IDENTITY" != - ]; then OPTIONS+=(--options runtime --timestamp); fi
+# The hardened runtime keeps other programs from loading code into NotchPal and
+# so from using its permission to move windows.
+OPTIONS=(--force --sign "$IDENTITY" --options runtime)
+if [ "$IDENTITY" != - ]; then OPTIONS+=(--timestamp); fi
 codesign "${OPTIONS[@]}" "$FRAMEWORK"
 codesign "${OPTIONS[@]}" --entitlements Resources/NotchPal.entitlements "$APP"
 codesign --verify --strict --deep "$APP"

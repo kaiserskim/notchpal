@@ -3,11 +3,14 @@ import ServiceManagement
 import SwiftUI
 
 @MainActor
-final class SettingsWindow {
+final class SettingsWindow: NSObject, NSWindowDelegate {
     private let settings: Preferences
     private var window: NSWindow?
 
-    init(settings: Preferences) { self.settings = settings }
+    init(settings: Preferences) {
+        self.settings = settings
+        super.init()
+    }
 
     func show() {
         if window == nil {
@@ -16,6 +19,7 @@ final class SettingsWindow {
             window.title = "NotchPal Settings"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
+            window.delegate = self
             // The window has no size until SwiftUI has laid it out.
             window.setContentSize(hosting.view.fittingSize)
             window.center()
@@ -24,6 +28,9 @@ final class SettingsWindow {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
+
+    /// A window that is only hidden would keep checking for the permission.
+    func windowWillClose(_ notification: Notification) { window = nil }
 }
 
 struct SettingsView: View {

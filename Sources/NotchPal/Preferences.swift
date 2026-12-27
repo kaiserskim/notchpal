@@ -21,6 +21,9 @@ final class Preferences {
         didSet { defaults.set(hasLaunchedBefore, forKey: "hasLaunchedBefore") }
     }
 
+    /// The notch opens where it was left.
+    var selectedTab: NotchTab { didSet { defaults.set(selectedTab.rawValue, forKey: "selectedTab") } }
+
     /// With both turned off there is nothing to open the notch for.
     var hasNotchContent: Bool { showMusic || showFiles }
 
@@ -36,7 +39,8 @@ final class Preferences {
         openOnHover = defaults.bool(forKey: "openOnHover")
         showMusicInNotch = defaults.bool(forKey: "showMusicInNotch")
         windowSnapping = defaults.bool(forKey: "windowSnapping")
-        windowGap = defaults.double(forKey: "windowGap")
+        windowGap = min(24, max(0, defaults.double(forKey: "windowGap")))
+        selectedTab = defaults.string(forKey: "selectedTab").flatMap(NotchTab.init) ?? .music
         hasLaunchedBefore = defaults.bool(forKey: "hasLaunchedBefore")
     }
 }

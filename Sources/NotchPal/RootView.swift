@@ -33,6 +33,7 @@ struct RootView: View {
     let model: NotchModel
     let media: MediaController
     let shelf: ShelfStore
+    let selectTab: (NotchTab) -> Void
     let openSettings: () -> Void
 
     var body: some View {
@@ -64,7 +65,13 @@ struct RootView: View {
 
     private var openContent: some View {
         VStack(spacing: 0) {
-            HStack {
+            // The notch itself sits in the gap.
+            HStack(spacing: 2) {
+                if model.tabs.count > 1 {
+                    ForEach(model.tabs) { tab in
+                        TabButton(tab: tab, isSelected: tab == model.tab) { selectTab(tab) }
+                    }
+                }
                 Spacer()
                 Button(action: openSettings) {
                     Image(systemName: "gearshape.fill")
@@ -75,20 +82,17 @@ struct RootView: View {
                 .help("Settings")
                 .accessibilityLabel("Settings")
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .frame(height: model.notchSize.height)
 
-            HStack(spacing: 18) {
-                if model.showsMusic {
-                    MediaView(media: media).frame(width: NotchModel.musicWidth)
-                }
-                if model.showsFiles {
-                    ShelfView(shelf: shelf, isDropTarget: model.isDropTarget)
-                }
-                if !model.showsMusic && !model.showsFiles {
-                    Label("Nothing playing", systemImage: "music.note").foregroundStyle(.secondary)
+            Group {
+                switch model.tab {
+                case .music: MediaView(media: media)
+                case .files: ShelfView(shelf: shelf, isDropTarget: model.isDropTarget)
                 }
             }
+            .transition(.opacity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(EdgeInsets(top: 6, leading: 18, bottom: 16, trailing: 18))
             .frame(height: NotchModel.bodyHeight)
 
@@ -100,6 +104,29 @@ struct RootView: View {
                     .transition(.opacity)
             }
         }
+        .animation(.easeOut(duration: 0.15), value: model.tab)
+    }
+}
+
+private struct TabButton: View {
+    let tab: NotchTab
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: tab.symbol).font(.system(size: 10, weight: .semibold))
+                Text(tab.title).font(.system(size: 11, weight: .medium))
+            }
+            .foregroundStyle(isSelected ? Color.white : Color.secondary)
+            .fixedSize()
+            .padding(.horizontal, 9)
+            .frame(height: 22)
+        }
+        .buttonStyle(HoverButtonStyle(shape: Capsule(), idleOpacity: isSelected ? 0.2 : 0))
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

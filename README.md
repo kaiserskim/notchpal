@@ -10,6 +10,8 @@ NotchPal does not show the time, calendar, battery or anything else the menu bar
 
 On macOS 26 and later the open notch is Liquid Glass. Earlier versions get a blurred material.
 
+Music and files each have their own tab, so the notch shows one thing at a time. It opens on the tab you used last, and switches to Files by itself when you drag a file in.
+
 ## Requirements
 
 A MacBook with a notch (any MacBook Air or Pro that has one) and macOS 14 or later. The notch is measured from the screen, so every size and display scaling works. "Scale to fit below built-in camera" hides the notch and must be off.
@@ -39,6 +41,7 @@ Apps downloaded from CI or a release are not notarized, so macOS blocks them the
 | To | Do this |
 | --- | --- |
 | Open the notch | Rest the pointer on it, or click it |
+| Switch between music and files | Click a tab to the left of the notch |
 | Arrange a window | Drag it by the title bar up into the notch, then drop it on a layout |
 | Add files | Drag them to the notch, or open it and press Paste |
 | Act on some files only | Click them (⌘-click for several); with no selection, buttons act on all |
@@ -69,6 +72,13 @@ Pushing a window against the very top of the screen can also trigger macOS's own
 Results are saved next to the original. Originals are never changed and existing files are never overwritten.
 
 Word to PDF is as good as the app doing it. NotchPal uses LibreOffice if it is installed, then Pages. With neither, it falls back to the text engine in macOS, which leaves out images, headers and footers, and it tells you so. Animated GIFs convert as their first frame. Markdown is treated as plain text.
+
+## Privacy and security
+
+- NotchPal makes no network connections and collects nothing. What is playing and what is on the shelf stay on your Mac.
+- Files are converted in a separate process that has no network access and can write only to temporary folders; NotchPal then puts the result next to the original. A damaged or malicious file can make a conversion fail, not take down the notch. Pages, Numbers and Keynote are the exception: they do the export themselves, under their own rules.
+- LibreOffice is only started if it carries The Document Foundation's signature.
+- Titles, times and covers reported by players and web pages are limited in size and checked before they are shown.
 
 ## How it works
 
