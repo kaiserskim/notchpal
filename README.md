@@ -4,13 +4,15 @@ A free, open source app that puts the MacBook notch to work. It never goes onlin
 
 ![The open notch with music, files, clipboard history, notes, saved windows and window layouts](docs/notch.jpg)
 
-- **Arrange windows.** Drag a window up to the notch and drop it on a layout: halves, thirds, quarters, centered, full screen, or back to its previous size. An outline shows where it will land.
-- **Control music.** Album cover, title, position and playback buttons for whatever is playing, including Spotify, Apple Music and browser tabs.
-- **Handle files.** Drop files on the notch to park them there. Then drag them out somewhere else, copy and paste, copy or move them to a folder, AirDrop them, or convert them. Merge PDFs into one, or copy the text in an image.
-- **Get back what you copied.** A clipboard history that is off until you turn it on, lives in memory only, and skips passwords.
-- **Take notes** without leaving the app you are in.
-- **Save window arrangements** and put all windows back in place with one click.
-- **See volume and brightness** beside the notch when they change, instead of the display of macOS.
+- **Window layouts.** Drag a window up to the notch and drop it on a layout: halves, thirds, quarters, centered, full screen, or back to its previous size. An outline shows where it will land.
+- **Saved arrangements.** Save where your windows are, and put them all back with one click. Give arrangements names, update them, and let NotchPal open apps that are not running.
+- **Music.** Album cover, title, position and playback buttons for whatever is playing, including Spotify, Apple Music and browser tabs. The cover also shows beside the closed notch.
+- **Files.** Drop files on the notch to park them there. Then drag them out somewhere else, copy and paste, copy or move them to a folder, AirDrop them, or [convert them](#conversions), for example Word to PDF or HEIC to JPEG.
+- **Merge PDFs** into one, in the order you added them or by name.
+- **Copy text from images** such as screenshots, scans and photos, recognized on your Mac.
+- **Quick notes.** Jot something down without leaving the app you are in. Notes save themselves, and deleting one can be undone.
+- **Clipboard history.** Get back text, images and files you copied before. It is off until you turn it on, lives in memory only, and skips passwords and other private items.
+- **Volume and brightness** beside the notch when they change, instead of the display of macOS.
 
 NotchPal does not show the time, calendar, battery or anything else the menu bar already does. Each feature has its own switch, and so does the menu bar icon.
 
@@ -18,9 +20,21 @@ On macOS 26 and later the open notch is Liquid Glass. Earlier versions get a blu
 
 Each feature has a tab of its own, so the notch shows one thing at a time. It opens on the tab you used last, or one you choose, and switches to Files by itself when you drag a file in. Tabs of features that are off are not there.
 
-Everything can be adjusted in Settings:
+## Settings
 
 ![The General and Files pages of Settings](docs/settings.jpg)
+
+Every feature can be turned on and off by itself, in Settings or from the menu bar icon. A preview on each page shows what the options do.
+
+| Page | What you can change |
+| --- | --- |
+| General | Open the notch by pointing or clicking, how long to wait, which tab it opens on, the order of the tabs, haptic feedback, the menu bar icon, opening at login |
+| Music | Album cover beside the notch, colors of the album in the notch |
+| Files | Save new files next to the original or in Downloads, merging PDFs and their order, copying text from images with or without line breaks |
+| Clipboard | How many items to remember and for how long, forgetting them when the screen locks, images, apps to leave out |
+| Notes | Text size, fixed-width font |
+| Windows | Opening apps that are not running, more layouts, space between windows |
+| Volume & Brightness | Each on its own, replacing the display of macOS, a bar or a number, how long it shows |
 
 ## Requirements
 
