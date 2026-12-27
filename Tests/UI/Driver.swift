@@ -92,9 +92,9 @@ func center(_ e: AXUIElement) -> CGPoint {
 }
 func icon(_ name: String) -> CGPoint? {
     let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder")[0].processIdentifier
-    return find(AXUIElementCreateApplication(pid)) {
-        (attribute($0, kAXRoleAttribute) as? String) == "AXImage"
-            && [kAXTitleAttribute, "AXFilename", kAXDescriptionAttribute].contains { key in attribute($0, key) as? String == name }
+    return find(AXUIElementCreateApplication(pid)) { element in
+        (attribute(element, kAXRoleAttribute) as? String) == "AXImage"
+            && [kAXTitleAttribute, "AXFilename", kAXDescriptionAttribute].contains { attribute(element, $0) as? String == name }
     }.map(center)
 }
 func names(_ url: URL) -> [String] { try! FileManager.default.contentsOfDirectory(atPath: url.path).filter { !$0.hasPrefix(".") }.sorted() }
