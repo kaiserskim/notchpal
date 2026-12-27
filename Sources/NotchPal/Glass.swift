@@ -7,7 +7,12 @@ struct NotchBackground: View {
     let artwork: NSImage?
 
     /// Black left over the glass, just enough for white text on a white window.
-    private static let dimming = 0.55
+    private static let dimming: Double = {
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) { return 0.35 }
+        #endif
+        return 0.2
+    }()
 
     var body: some View {
         let isClosed = model.mode == .closed

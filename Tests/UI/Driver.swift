@@ -374,6 +374,7 @@ let behind = pixel(midX, notchHeight + 156 - 9).greenComponent
 openNotch(); pause(0.8); shot("23b-over-white")
 let overWhite = glass()
 check("white window is behind the glass", behind > 0.9, "\(behind)")
+print("glass over white: \(overWhite)")
 check("glass lets the background through", overWhite > 0.1, "\(overWhite)")
 check("text on the glass stays readable", overWhite < 0.46, "\(overWhite)")
 move(away); pause(0.9)
