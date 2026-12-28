@@ -20,6 +20,26 @@ On macOS 26 and later the open notch is Liquid Glass. Earlier versions get a blu
 
 Each feature has a tab of its own, so the notch shows one thing at a time. It opens on the tab you used last, or one you choose, and switches to Files by itself when you drag a file in. Tabs of features that are off are not there.
 
+## Install
+
+You need a MacBook with a notch and macOS 14 or later. NotchPal is free, and there is no account to make.
+
+1. **Download** `NotchPal.zip` from the [latest release](https://github.com/kaiserskim/notchpal/releases/latest) and double-click it to unpack it.
+2. **Move NotchPal to your Applications folder** and open it. macOS says that it could not check the app, because NotchPal is not signed with a paid Apple developer account. Close that message without moving the app to the Trash.
+3. **Open it anyway:** go to System Settings › Privacy & Security, scroll down to the message about NotchPal and click **Open Anyway**. You only do this once per version.
+4. **Allow it to move windows:** in NotchPal's Settings, click **Allow…**, then **Open System Settings**, and turn on NotchPal in the list. This is for window layouts, saved arrangements and the volume and brightness keys. Everything else works without it.
+5. **Point at the notch** to open it. Pick the features you want in Settings, which you reach with the gear in the notch or the menu bar icon.
+
+Only use Open Anyway for a copy from this page. If you would rather not trust a download, [build it yourself](#build).
+
+### Update
+
+NotchPal never goes online, so it cannot tell you about new versions. Look at the [releases page](https://github.com/kaiserskim/notchpal/releases) now and then. To update, quit NotchPal from its menu bar icon, replace it in your Applications folder with the new version, and repeat steps 3 and 4. Your settings and notes stay.
+
+### Uninstall
+
+Turn off opening at login in Settings › General if you turned it on, quit NotchPal, and move it to the Trash. Notes and saved arrangements are in `~/Library/Application Support/NotchPal`; delete that folder too if you do not want to keep them. Then remove NotchPal from System Settings › Privacy & Security › Accessibility.
+
 ## Settings
 
 ![The General and Files pages of Settings](docs/settings.jpg)
@@ -43,16 +63,6 @@ A MacBook with a notch (any MacBook Air or Pro that has one) and macOS 14 or lat
 Notches are not all the same size. How many points they take up depends on the model and on the display scaling, roughly from 125 × 22 with the largest text to 220 × 38 with "More Space". NotchPal knows no list of models: it asks macOS for the space beside the camera each time the screen changes, so future sizes work as well.
 
 The MacBook Pro of late 2026 has a floating Dynamic Island in place of the notch, which macOS uses itself. There NotchPal opens below the menu bar when you point at the island, leaves clicks and the display of what is playing to macOS, and shows nothing while it is closed.
-
-## Install
-
-1. Download `NotchPal.zip` from the [latest release](https://github.com/kaiserskim/notchpal/releases/latest) and double-click it.
-2. Move NotchPal to your Applications folder and open it. macOS blocks it, because it is not signed with a paid Apple developer account. Close the message.
-3. In System Settings › Privacy & Security, scroll down to the message about NotchPal and click **Open Anyway**.
-
-Only do this with a copy from this page. If you would rather not trust a download, build it yourself as described below.
-
-**Updating:** NotchPal cannot tell you about new versions, because it never goes online. Quit it, replace it with the new version, and allow it again as above. Then click **Allow…** in its Settings and turn NotchPal on again in the list that opens.
 
 ## Build
 
