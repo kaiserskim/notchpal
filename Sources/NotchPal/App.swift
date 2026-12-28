@@ -20,7 +20,7 @@ enum Main {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = Preferences()
     private lazy var features = makeFeatures()
-    private lazy var settingsWindow = SettingsWindow(settings: settings, focus: focus) { [weak self] in
+    private lazy var settingsWindow: SettingsWindow = SettingsWindow(settings: settings, focus: focus) { [weak self] in
         self?.settingsWindow.handOver()
         self?.setupWindow?.show()
     }
