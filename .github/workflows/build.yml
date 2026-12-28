@@ -101,7 +101,13 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: NotchPal
-      - run: gh release create "$GITHUB_REF_NAME" NotchPal.zip --generate-notes --notes "$NOTES"
+      # A tag made on the releases page of GitHub comes with a release.
+      - run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null; then
+            gh release upload "$GITHUB_REF_NAME" NotchPal.zip
+          else
+            gh release create "$GITHUB_REF_NAME" NotchPal.zip --generate-notes --notes "$NOTES"
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
