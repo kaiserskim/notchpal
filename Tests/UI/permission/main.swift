@@ -105,4 +105,22 @@ setAccess(true); quit(); launch(); check("nothing to say while it is allowed", s
 quit(); setAccess(false); launch(); pause(1)
 setAccess(true); check("notices here too", eventually { element("All set") != nil })
 press(button: "Done"); check("that is all there is", settingsFrame() == nil)
+
+// 7. What macOS 27.3 and later need: nothing asks there, so NotchPal has to
+// open the list itself and say what to do in it
+quit(); setAccess(false); dismiss()
+shell("/usr/bin/defaults", ["write", "app.notchpal.NotchPal", "hasFinishedSetup", "-bool", "NO"]); launch(macOS: "27.3")
+press(button: "Get Started"); press(button: "Continue"); check("asks for the permission on macOS 27.3", element(access) != nil)
+check("explains the + button", element("Click + below the list and choose NotchPal") != nil)
+check("and what to choose", element("Choose Override System Protections and confirm") != nil); settingsShot("i0-by-hand")
+for time in ["first", "second"] {
+    if let p = setting("Allow…") { click(p) } else { check("find Allow… for macOS 27.3", false) }
+    check("System Settings opens the \(time) time", eventually { !windows("System Settings").isEmpty }); pause(2); shot("i1-\(time)", full: true); dismiss()
+}
+closeGuide(); openSettings(); openPage("Windows"); if let p = setting("Allow…") { click(p) }; pause(3); dismiss(); settingsShot("i2-hint"); closeSettings()
+
+// 8. Before that, a second click does not rely on the question of macOS
+quit(); launch(); openSettings(); openPage("Windows")
+if let p = setting("Allow…") { click(p) }; check("macOS asks", eventually { !windows("universalAccessAuthWarn").isEmpty }); pause(2)
+if let p = setting("Allow…") { click(p) }; check("a second click opens System Settings", eventually { !windows("System Settings").isEmpty }); shot("i3-both", full: true); dismiss()
 finish()

@@ -320,10 +320,10 @@ private struct PermissionSection: View {
     @State private var hasAsked = false
     private let refresh = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
-    /// For Accessibility.
+    /// For moving windows and handling keys.
     init(text: String) {
-        self.init(text: text, hint: "Turn on NotchPal in System Settings › Privacy & Security › Accessibility.",
-                  isAllowed: { WindowMover.isTrusted }, request: { WindowMover.requestAccess() })
+        self.init(text: text, hint: AppControl.hint,
+                  isAllowed: { AppControl.isTrusted }, request: { AppControl.request() })
     }
 
     init(text: String, hint: String, isAllowed: @escaping () -> Bool, request: @escaping () -> Void) {

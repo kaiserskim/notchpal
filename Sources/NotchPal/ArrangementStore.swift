@@ -6,7 +6,7 @@ import Observation
 @Observable
 final class ArrangementStore {
     private(set) var arrangements: [WindowArrangement] = []
-    private(set) var isTrusted = WindowMover.isTrusted
+    private(set) var isTrusted = AppControl.isTrusted
     /// The one whose name is being edited.
     var renaming: UUID?
 
@@ -29,7 +29,7 @@ final class ArrangementStore {
 
     /// Called when the notch opens. There is no notification for this.
     func refresh() {
-        if isTrusted != WindowMover.isTrusted { isTrusted = WindowMover.isTrusted }
+        if isTrusted != AppControl.isTrusted { isTrusted = AppControl.isTrusted }
         renaming = nil
     }
 
@@ -50,7 +50,7 @@ final class ArrangementStore {
     }
 
     func apply(_ arrangement: WindowArrangement) {
-        guard isTrusted else { return WindowMover.requestAccess() }
+        guard isTrusted else { return AppControl.request() }
         guard !status.work.contains(where: { $0.tab == .windows }) else { return }
         let before = WindowArrangement(name: "", windows: WindowMover.currentWindows().map(\.window))
         Task {

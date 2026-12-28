@@ -387,7 +387,7 @@ final class NotchController {
             draggedWindow = window
             pickerStart = location
             model.picker = picker(canRestore: windows.canRestore(window), showsAll: settings.showAllLayouts)
-            model.canMoveWindows = WindowMover.isTrusted
+            model.canMoveWindows = AppControl.mayControl(window.pid)
             setMode(.windows)
             updateHoveredLayout(location)
         }
@@ -435,7 +435,7 @@ final class NotchController {
         preview.hide()
         setMode(.closed)
         if needsPermission {
-            if layout != nil { WindowMover.requestAccess() }
+            if layout != nil { AppControl.request() }
         } else if let layout, let target = targetFrame(for: layout), let window = draggedWindow, let visibleArea {
             windows.move(window, to: target, within: visibleArea, isRestore: layout == .restore)
         }

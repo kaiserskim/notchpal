@@ -24,7 +24,9 @@ final class SetupModel {
 
     private(set) var step: SetupStep
     private(set) var steps: [SetupStep] = []
-    private(set) var isTrusted = WindowMover.isTrusted
+    private(set) var isTrusted = AppControl.isTrusted
+    /// Allowed for some apps only.
+    private(set) var isLimited = AppControl.isLimited
     private(set) var clipboard = ClipboardAccess.current
     private(set) var tried: Set<Trial> = []
     /// Called when a permission that was asked for here has been given.
@@ -68,7 +70,7 @@ final class SetupModel {
 
     func allowAccessibility() {
         hasAsked = true
-        WindowMover.requestAccess()
+        AppControl.request()
     }
 
     func allowClipboard() {
@@ -81,7 +83,8 @@ final class SetupModel {
     func refresh() {
         let wasAllowed = isAllowed
         withAnimation {
-            if isTrusted != WindowMover.isTrusted { isTrusted = WindowMover.isTrusted }
+            if isTrusted != AppControl.isTrusted { isTrusted = AppControl.isTrusted }
+            if isLimited != AppControl.isLimited { isLimited = AppControl.isLimited }
             if clipboard != ClipboardAccess.current { clipboard = ClipboardAccess.current }
         }
         if isAllowed, !wasAllowed, hasAsked, step == .access { onAllowed() }
@@ -368,10 +371,20 @@ private struct AccessStep: View {
                                     .buttonStyle(.borderedProminent)
                                     .keyboardShortcut(.defaultAction)
                             }
-                            instruction(2, Text("Choose **Open System Settings**")) { EmptyView() }
-                            instruction(3, Text("Turn on **NotchPal** in the list")) { EmptyView() }
+                            if AppControl.isAddedByHand {
+                                instruction(2, Text("Click **+** below the list and choose **NotchPal**")) { EmptyView() }
+                                instruction(3, Text("Choose **Override System Protections** and confirm")) { EmptyView() }
+                            } else {
+                                instruction(2, Text("Choose **Open System Settings**")) { EmptyView() }
+                                instruction(3, Text("Turn on **NotchPal** in the list")) { EmptyView() }
+                            }
                         } footer: {
-                            Footnote("This page updates by itself once it is on. macOS calls this permission Accessibility. NotchPal never sees what you type.")
+                            Footnote(AppControl.isAddedByHand ? Self.warning
+                                : "This page updates by itself once it is on. macOS calls this permission \(AppControl.paneName). NotchPal never sees what you type.")
+                        }
+                    } else if model.isLimited {
+                        Section {} footer: {
+                            Footnote("You allowed NotchPal for some apps. It leaves windows of other apps alone, and macOS may go on showing the volume and brightness itself. You can change that in System Settings › Privacy & Security › \(AppControl.paneName).")
                         }
                     }
                 }
@@ -392,6 +405,13 @@ private struct AccessStep: View {
             .formStyle(.grouped)
         }
     }
+
+    /// macOS puts it in strong words, so say what it is for.
+    private static let warning = """
+        This page updates by itself once it is done. Not behind the +? Pick NotchPal in your Applications folder. \
+        macOS warns you, because this permission allows a lot more than NotchPal does with it: move windows, and handle the volume and \
+        brightness keys. It never sees what you type. Choose Apps works too, but only for windows of those apps.
+        """
 
     private var title: String {
         if model.isAllowed { return "All set" }

@@ -28,7 +28,7 @@ struct ArrangementView: View {
                     Spacer()
                     if !store.isTrusted {
                         Text("Needs permission to move windows").font(.system(size: 11)).foregroundStyle(Color.orange)
-                        Button { WindowMover.requestAccess() } label: { ActionLabel("Allow…", "lock.open") }
+                        Button { AppControl.request() } label: { ActionLabel("Allow…", "lock.open") }
                             .buttonStyle(HoverButtonStyle(shape: Capsule()))
                     }
                 }
