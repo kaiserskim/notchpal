@@ -14,11 +14,23 @@ let stop = CGPoint(x: midX + 20, y: 52)
 /// What System Settings does when the switch is flipped. Without announcing it,
 /// macOS keeps giving running apps the old answer.
 func setAccess(_ isOn: Bool) {
-    shell("/usr/bin/sudo", ["/usr/bin/sqlite3", "/Library/Application Support/com.apple.TCC/TCC.db", isOn ? """
+    // macOS writes to the same database after it has asked.
+    pause(2)
+    func sql(_ statement: String) -> String {
+        shell("/usr/bin/sudo", ["/usr/bin/sqlite3", "-cmd", ".timeout 5000", "/Library/Application Support/com.apple.TCC/TCC.db", statement])
+    }
+    let output = sql(isOn ? """
         INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier)
         VALUES ('kTCCServiceAccessibility', 'app.notchpal.NotchPal', 0, 2, 4, 1, 0, 'UNUSED');
-        """ : "DELETE FROM access WHERE service = 'kTCCServiceAccessibility' AND client = 'app.notchpal.NotchPal';"])
+        """ : "DELETE FROM access WHERE service = 'kTCCServiceAccessibility' AND client = 'app.notchpal.NotchPal';")
+    if !output.isEmpty { print("  sqlite3: \(output)") }
     DistributedNotificationCenter.default().postNotificationName(Notification.Name("com.apple.accessibility.api"), object: nil, userInfo: nil, deliverImmediately: true)
+    pause(1)
+    // The test needs this permission too, and has it from the same database.
+    guard !AXIsProcessTrusted() else { return }
+    print("  the test lost its own permission: \(sql("PRAGMA integrity_check; SELECT client, auth_value FROM access WHERE service = 'kTCCServiceAccessibility';").replacingOccurrences(of: "\n", with: " ; "))")
+    shell("/usr/bin/sudo", ["/usr/bin/killall", "tccd"])
+    print("  after restarting tccd: \(eventually { AXIsProcessTrusted() })")
 }
 /// Clicks a button of the guide, and waits for the next step to slide in.
 func press(button: String) { activateSettings(); clickElement(button, role: "AXButton"); pause(0.9) }
