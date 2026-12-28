@@ -10,12 +10,14 @@ import SwiftUI
 final class SettingsWindow: NSObject, NSWindowDelegate {
     private let settings: Preferences
     private let navigation = SettingsNavigation()
+    private let openSetup: () -> Void
+    private let focus: PreviousApp
     private var window: NSWindow?
-    /// Gets the keyboard back when Settings is closed.
-    private var previousApp: NSRunningApplication?
 
-    init(settings: Preferences) {
+    init(settings: Preferences, focus: PreviousApp, openSetup: @escaping () -> Void) {
+        self.focus = focus
         self.settings = settings
+        self.openSetup = openSetup
         super.init()
     }
 
@@ -25,14 +27,21 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             self.window = window
             trackTitle()
         }
-        if let front = NSWorkspace.shared.frontmostApplication, front != .current { previousApp = front }
+        focus.remember()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
 
+    /// Without giving back the keyboard, for another window of NotchPal to take over.
+    func handOver() {
+        window?.delegate = nil
+        window?.close()
+        window = nil
+    }
+
     private func makeWindow() -> NSWindow {
         let sidebarController = NSHostingController(rootView: SettingsSidebar(settings: settings, navigation: navigation))
-        let detailController = NSHostingController(rootView: SettingsDetail(settings: settings, navigation: navigation))
+        let detailController = NSHostingController(rootView: SettingsDetail(settings: settings, navigation: navigation, openSetup: openSetup))
         sidebarController.sizingOptions = []
         detailController.sizingOptions = []
         let sidebar = NSSplitViewItem(sidebarWithViewController: sidebarController)
@@ -72,12 +81,26 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     /// A window that is only hidden would keep checking for the permission.
     func windowWillClose(_ notification: Notification) {
         window = nil
-        // Otherwise an app without any window would stay the active one.
-        if NSApp.isActive, let previousApp, !previousApp.isTerminated {
-            NSApp.yieldActivation(to: previousApp)
-            previousApp.activate(from: .current)
+        focus.giveBack()
+    }
+}
+
+/// Gets the keyboard back when Settings or the guide is closed. Otherwise an app
+/// without any window would stay the active one.
+@MainActor
+final class PreviousApp {
+    private var app: NSRunningApplication?
+
+    func remember() {
+        if let front = NSWorkspace.shared.frontmostApplication, front != .current { app = front }
+    }
+
+    func giveBack() {
+        if NSApp.isActive, let app, !app.isTerminated {
+            NSApp.yieldActivation(to: app)
+            app.activate(from: .current)
         }
-        previousApp = nil
+        app = nil
     }
 }
 
@@ -150,6 +173,7 @@ private struct SettingsSidebar: View {
 private struct SettingsDetail: View {
     let settings: Preferences
     let navigation: SettingsNavigation
+    let openSetup: () -> Void
     private let notch = NotchedScreen.find()?.geometry
 
     var body: some View {
@@ -162,7 +186,7 @@ private struct SettingsDetail: View {
             let isIsland = notch?.kind == .island
             Section { SettingsPreview(page: navigation.page, settings: settings, isIsland: isIsland) }
             switch navigation.page {
-            case .general: GeneralPage(settings: settings)
+            case .general: GeneralPage(settings: settings, openSetup: openSetup)
             case .music: MusicPage(settings: settings, isIsland: isIsland)
             case .files: FilesPage(settings: settings)
             case .clipboard: ClipboardPage(settings: settings)

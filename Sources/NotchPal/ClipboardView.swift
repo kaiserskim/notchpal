@@ -7,7 +7,7 @@ struct ClipboardView: View {
     var body: some View {
         if clipboard.history.entries.isEmpty {
             TabPlaceholder(symbol: "list.clipboard", text: clipboard.isBlocked
-                ? "Allow NotchPal to paste from other apps in System Settings › Privacy & Security."
+                ? "Set NotchPal to Allow in System Settings › Privacy & Security › Paste from Other Apps."
                 : "What you copy next shows up here")
         } else {
             VStack(spacing: 8) {

@@ -65,7 +65,10 @@ final class Preferences {
 
     /// Where the notch was left.
     var selectedTab: NotchTab { didSet { save(selectedTab.rawValue, "selectedTab") } }
-    @ObservationIgnored var hasLaunchedBefore: Bool { didSet { save(hasLaunchedBefore, "hasLaunchedBefore") } }
+    @ObservationIgnored var hasFinishedSetup: Bool { didSet { save(hasFinishedSetup, "hasFinishedSetup") } }
+    /// Had the Accessibility permission the last time it ran, so that losing it
+    /// means that this is a new version.
+    @ObservationIgnored var hadAccess: Bool { didSet { save(hadAccess, "hadAccess") } }
 
     static let clipboardLimits = [10, 25, 50, 100]
     static let clipboardLifetimes = [1, 8, 24, 0]
@@ -73,6 +76,9 @@ final class Preferences {
 
     /// Without any there is nothing to open the notch for.
     var tabs: [NotchTab] { tabOrder.filter { self[keyPath: Feature($0).isOn] } }
+
+    /// To move windows, and for the volume and brightness keys.
+    var needsAccessibility: Bool { windowSnapping || showArrangements || showLevels }
 
     init() {
         defaults.register(defaults: [
@@ -134,6 +140,7 @@ final class Preferences {
         levelAsNumber = defaults.bool(forKey: "levelAsNumber")
         levelSeconds = number("levelSeconds", 1...4)
         selectedTab = defaults.string(forKey: "selectedTab").flatMap(NotchTab.init) ?? .music
-        hasLaunchedBefore = defaults.bool(forKey: "hasLaunchedBefore")
+        hasFinishedSetup = defaults.bool(forKey: "hasFinishedSetup")
+        hadAccess = defaults.bool(forKey: "hadAccess")
     }
 }

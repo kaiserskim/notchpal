@@ -61,7 +61,7 @@ final class NotchPanel: NSPanel {
 /// Decides what the notch shows, based on where the mouse is and what it drags.
 @MainActor
 final class NotchController {
-    private let model = NotchModel()
+    let model = NotchModel()
     private let features: Features
     private let settings: Preferences
     private let openSettings: () -> Void

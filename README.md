@@ -27,14 +27,14 @@ You need a MacBook with a notch and macOS 14 or later. NotchPal is free, and the
 1. **Download** `NotchPal.zip` from the [latest release](https://github.com/kaiserskim/notchpal/releases/latest) and double-click it to unpack it.
 2. **Move NotchPal to your Applications folder** and open it. macOS says that it could not check the app, because NotchPal is not signed with a paid Apple developer account. Close that message without moving the app to the Trash.
 3. **Open it anyway:** go to System Settings › Privacy & Security, scroll down to the message about NotchPal and click **Open Anyway**. You only do this once per version.
-4. **Allow it to move windows:** in NotchPal's Settings, click **Allow…**, then **Open System Settings**, and turn on NotchPal in the list. This is for window layouts, saved arrangements and the volume and brightness keys. Everything else works without it.
-5. **Point at the notch** to open it. Pick the features you want in Settings, which you reach with the gear in the notch or the menu bar icon.
+4. **Follow the setup guide** that opens. You pick the features you want, and it walks you through the one permission that window layouts, saved arrangements and the volume and brightness keys need: click **Allow…**, then **Open System Settings**, and turn on NotchPal in the list. Everything else works without it.
+5. **Point at the notch** to open it. Settings are behind the gear in the notch and the menu bar icon, and so is the guide, in Settings › General.
 
 Only use Open Anyway for a copy from this page. If you would rather not trust a download, [build it yourself](#build).
 
 ### Update
 
-NotchPal never goes online, so it cannot tell you about new versions. Look at the [releases page](https://github.com/kaiserskim/notchpal/releases) now and then. To update, quit NotchPal from its menu bar icon, replace it in your Applications folder with the new version, and repeat steps 3 and 4. Your settings and notes stay.
+NotchPal never goes online, so it cannot tell you about new versions. Look at the [releases page](https://github.com/kaiserskim/notchpal/releases) now and then. To update, quit NotchPal from its menu bar icon, replace it in your Applications folder with the new version, and repeat step 3. macOS takes the permission away with every new version, so NotchPal then asks for it again. Your settings and notes stay.
 
 ### Uninstall
 
@@ -105,8 +105,10 @@ open --env NOTCHPAL_SIMULATE_NOTCH=1 build/NotchPal.app
 
 ### Permissions
 
-- **Accessibility** is needed to move other apps' windows, and to handle the volume and brightness keys. NotchPal only asks macOS for the special keys of the top row; what you type is never sent to it. Builds signed ad hoc, the default, lose this permission with every new version: click Allow… in Settings and turn NotchPal on again, or sign with your own certificate using `SIGN_IDENTITY="Apple Development: …" scripts/build-app.sh`.
+- **Accessibility** is needed to move other apps' windows, and to handle the volume and brightness keys. NotchPal only asks macOS for the special keys of the top row; what you type is never sent to it. Builds signed ad hoc, the default, lose this permission with every new version, and NotchPal asks for it again when it starts. To keep it, sign with your own certificate using `SIGN_IDENTITY="Apple Development: …" scripts/build-app.sh`.
 - **Automation** is asked for only if Pages, Numbers or Keynote is used for a conversion.
+- **Paste from Other Apps** is a permission of newer versions of macOS. Clipboard history needs it, and the Paste button may make macOS ask. If macOS is set to ask every time, the history stays empty instead of bringing up a question whenever you copy something.
+- **Folders** such as Downloads: macOS may ask the first time NotchPal saves a file there.
 
 ### Volume and brightness
 

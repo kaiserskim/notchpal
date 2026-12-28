@@ -39,6 +39,8 @@ sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
     "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier_type, indirect_object_identifier) \
      VALUES ('kTCCServiceAccessibility', 'app.notchpal.NotchPal', 0, 2, 4, 1, $REQUIREMENT, 0, 'UNUSED');"
 
+# The others start where the setup guide ends.
+case "$SUITE" in basics|permission) ;; *) defaults write app.notchpal.NotchPal hasFinishedSetup -bool YES ;; esac
 open --env NOTCHPAL_SIMULATE_NOTCH=1 build/NotchPal.app
 sleep 4
 "$WORK/driver" "$WORK" "$SHOTS"
