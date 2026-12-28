@@ -14,6 +14,8 @@ func tabs() -> [String] {
 }
 
 // 1. Every page, the way it is at first
+check("no guide once it was finished", settingsFrame() == nil)
+openSettings()
 settingsShot("60-general")
 for (index, page) in ["Music", "Files", "Clipboard", "Notes", "Windows", "Volume & Brightness"].enumerated() {
     openPage(page); settingsShot("6\(index + 1)-\(page.lowercased().replacingOccurrences(of: " & ", with: "-"))")

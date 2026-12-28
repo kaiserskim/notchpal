@@ -20,7 +20,12 @@ enum Main {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = Preferences()
     private lazy var features = makeFeatures()
-    private lazy var settingsWindow = SettingsWindow(settings: settings)
+    private lazy var settingsWindow = SettingsWindow(settings: settings, focus: focus) { [weak self] in
+        self?.settingsWindow.handOver()
+        self?.setupWindow?.show()
+    }
+    private let focus = PreviousApp()
+    private var setupWindow: SetupWindow?
     private var notch: NotchController?
     private var menuBar: MenuBarItem?
 
@@ -31,16 +36,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.settingsWindow.show()
         }
         notch = controller
+        let setupWindow = SetupWindow(settings: settings, notch: controller.model, levels: features.levels, focus: focus)
+        self.setupWindow = setupWindow
         controller.start()
         Converter.removeLeftovers()
         menuBar = MenuBarItem(settings: settings) { [weak self] in self?.settingsWindow.show() }
         trackMusicSetting()
 
-        // Explain things on first launch and whenever there is no notch to use.
-        if !settings.hasLaunchedBefore || !controller.hasNotch {
-            settings.hasLaunchedBefore = true
+        if !controller.hasNotch {
+            // Settings says so.
             settingsWindow.show()
+        } else if !settings.hasFinishedSetup {
+            setupWindow.show()
+        } else if settings.needsAccessibility, settings.hadAccess, !WindowMover.isTrusted {
+            // Once is enough. After that Settings and the notch say what is missing.
+            settings.hadAccess = false
+            setupWindow.show(isRenewal: true)
         }
+        rememberAccess()
+    }
+
+    private func rememberAccess() {
+        if WindowMover.isTrusted { settings.hadAccess = true }
     }
 
     private func makeFeatures() -> Features {
@@ -82,13 +99,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Opening the app again always leads to Settings, even with the menu bar
-    /// icon hidden and no notch in reach.
+    /// icon hidden and no notch in reach, or back to the guide if that is open.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        settingsWindow.show()
+        if let setupWindow, setupWindow.isOpen { setupWindow.show() } else { settingsWindow.show() }
         return false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        rememberAccess()
         features.media.stop()
         features.notes.save()
         ToolRunner.stopAll()

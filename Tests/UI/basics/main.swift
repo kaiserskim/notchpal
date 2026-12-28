@@ -5,8 +5,12 @@ prepare()
 
 // 1. First launch
 shot("01-first-launch", full: true)
-check("settings window appears on first launch", settingsFrame() != nil)
-if let f = settingsFrame() { check("settings window is centered", abs(f.midX - midX) < 20, "\(f)") }
+check("the setup guide appears on first launch", element("Welcome to NotchPal") != nil)
+if let f = settingsFrame() { check("the guide is centered", abs(f.midX - midX) < 20, "\(f)") }
+closeGuide()
+check("the guide can be closed right away", settingsFrame() == nil)
+openSettings()
+check("opening the app again leads to Settings", setting("Open Guide") != nil || setting("Music", inSidebar: true) != nil)
 closeSettings()
 check("settings window closes", settingsFrame() == nil)
 check("notch panel is on screen", windows("NotchPal").contains { $0.layer > 20 })
@@ -198,7 +202,7 @@ running().first?.terminate(); pause(2)
 check("quits", running().isEmpty)
 check("music helper stops with the app", !isHelperRunning())
 shell("/usr/bin/open", ["--env", "NOTCHPAL_SIMULATE_NOTCH=1", "build/NotchPal.app"]); pause(4)
-check("no settings window on second launch", settingsFrame() == nil)
+check("no window on second launch", settingsFrame() == nil)
 openNotch(); pause(0.5); shot("24-relaunched")
 check("opens after a restart", isExpanded())
 check("the last tab survives a restart", isOnMusic())

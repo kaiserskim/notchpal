@@ -78,12 +78,8 @@ final class ClipboardStore {
         guard pasteboard.changeCount != lastChange else { return }
         lastChange = pasteboard.changeCount
         current = nil
-        #if compiler(>=6.2)
-        if #available(macOS 15.4, *) {
-            isBlocked = pasteboard.accessBehavior == .alwaysDeny
-            if isBlocked { return }
-        }
-        #endif
+        isBlocked = ClipboardAccess.current == .blocked
+        if isBlocked { return }
         let types = Set((pasteboard.pasteboardItems ?? []).flatMap(\.types) + (pasteboard.types ?? [])).map(\.rawValue)
         // Someone who copies a password often switches apps right away.
         let left = previous.flatMap { $0.until.timeIntervalSinceNow > -2 ? $0.app : nil }
@@ -142,5 +138,47 @@ final class ClipboardStore {
         let thumbnail = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
         thumbnails[entry.id] = thumbnail
         return thumbnail
+    }
+}
+
+/// Newer versions of macOS have a permission for reading what other apps copied.
+@MainActor
+enum ClipboardAccess {
+    case allowed
+    /// macOS asks the first time.
+    case notAsked
+    /// Refused, or macOS would ask at every single copy.
+    case blocked
+
+    private static var hasAsked = false
+
+    /// Finding out does not make macOS ask.
+    static var current: ClipboardAccess {
+        #if compiler(>=6.2)
+        if #available(macOS 15.4, *) {
+            switch NSPasteboard.general.accessBehavior {
+            case .alwaysAllow: return .allowed
+            case .ask, .alwaysDeny: return .blocked
+            default: return isEnforced && !hasAsked ? .notAsked : .allowed
+            }
+        }
+        #endif
+        return .allowed
+    }
+
+    /// Only a preview for developers before macOS 27.
+    private static let isEnforced: Bool = {
+        if #available(macOS 27, *) { return true }
+        return UserDefaults.standard.bool(forKey: "EnablePasteboardPrivacyDeveloperPreview")
+    }()
+
+    static func request() {
+        if current == .notAsked {
+            hasAsked = true
+            // Reading is what makes macOS ask. The text is not used.
+            _ = NSPasteboard.general.string(forType: .string)
+        } else if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard") {
+            NSWorkspace.shared.open(url)
+        }
     }
 }

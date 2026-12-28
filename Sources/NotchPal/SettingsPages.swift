@@ -5,11 +5,10 @@ import UniformTypeIdentifiers
 
 struct GeneralPage: View {
     @Bindable var settings: Preferences
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
-    @State private var loginError: String?
+    let openSetup: () -> Void
 
     var body: some View {
-        if settings.windowSnapping || settings.showArrangements || settings.showLevels {
+        if settings.needsAccessibility {
             PermissionSection(text: "Needs permission to move windows and to handle the volume and brightness keys")
         }
         Section("Notch") {
@@ -35,19 +34,37 @@ struct GeneralPage: View {
             Footnote("Drag to change the order.")
         }
         Section("NotchPal") {
-            Toggle(isOn: $settings.showMenuBarIcon) {
-                Text("Show in menu bar")
-                if !settings.showMenuBarIcon {
-                    Text("To get back here, open NotchPal again or use the gear in the notch.")
-                }
-            }
-            Toggle("Open at login", isOn: $launchAtLogin)
-                .onChange(of: launchAtLogin) { _, enabled in setLaunchAtLogin(enabled) }
-            if let loginError { Text(loginError).font(.caption).foregroundStyle(.orange) }
+            MenuBarToggle(settings: settings)
+            LoginToggle()
+            LabeledContent("Setup guide") { Button("Open Guide", action: openSetup) }
             LabeledContent("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")") {
                 Button("Quit NotchPal") { NSApp.terminate(nil) }
             }
         }
+    }
+}
+
+struct MenuBarToggle: View {
+    @Bindable var settings: Preferences
+
+    var body: some View {
+        Toggle(isOn: $settings.showMenuBarIcon) {
+            Text("Show in menu bar")
+            if !settings.showMenuBarIcon {
+                Text("To get to Settings, open NotchPal again or use the gear in the notch.")
+            }
+        }
+    }
+}
+
+struct LoginToggle: View {
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginError: String?
+
+    var body: some View {
+        Toggle("Open at login", isOn: $launchAtLogin)
+            .onChange(of: launchAtLogin) { _, enabled in setLaunchAtLogin(enabled) }
+        if let loginError { Text(loginError).font(.caption).foregroundStyle(.orange) }
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {
@@ -162,6 +179,9 @@ struct ClipboardPage: View {
             Footnote("Kept in memory only and gone when NotchPal quits. Passwords and anything else apps mark as private are skipped.")
         }
         if settings.showClipboard {
+            PermissionSection(text: "Needs permission to read the clipboard",
+                              hint: "Set NotchPal to Allow in System Settings › Privacy & Security › Paste from Other Apps.",
+                              isAllowed: { ClipboardAccess.current == .allowed }, request: { ClipboardAccess.request() })
             Section {
                 Picker("Remember", selection: $settings.clipboardLimit) {
                     ForEach(Preferences.clipboardLimits, id: \.self) { Text("\($0) items").tag($0) }
@@ -280,7 +300,7 @@ struct LevelsPage: View {
 }
 
 /// Explains the section above it.
-private struct Footnote: View {
+struct Footnote: View {
     let text: String
     init(_ text: String) { self.text = text }
 
@@ -290,32 +310,49 @@ private struct Footnote: View {
     }
 }
 
-/// Asks for the Accessibility permission as long as it is missing.
+/// Asks for a permission as long as it is missing.
 private struct PermissionSection: View {
-    let text: String
-    @State private var isTrusted = WindowMover.isTrusted
+    private let text: String
+    private let hint: String
+    private let isAllowed: () -> Bool
+    private let request: () -> Void
+    @State private var isShown: Bool
     @State private var hasAsked = false
     private let refresh = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
+    /// For Accessibility.
+    init(text: String) {
+        self.init(text: text, hint: "Turn on NotchPal in System Settings › Privacy & Security › Accessibility.",
+                  isAllowed: { WindowMover.isTrusted }, request: { WindowMover.requestAccess() })
+    }
+
+    init(text: String, hint: String, isAllowed: @escaping () -> Bool, request: @escaping () -> Void) {
+        self.text = text
+        self.hint = hint
+        self.isAllowed = isAllowed
+        self.request = request
+        _isShown = State(initialValue: !isAllowed())
+    }
+
     var body: some View {
-        // There is no public notification for this permission changing.
-        if !isTrusted {
+        // There is no public notification for permissions changing.
+        if isShown {
             Section {
                 LabeledContent {
                     Button("Allow…") {
                         hasAsked = true
-                        WindowMover.requestAccess()
+                        request()
                     }
                 } label: {
                     Label {
                         Text(text)
-                        if hasAsked { Text("Turn on NotchPal in System Settings › Privacy & Security › Accessibility.") }
+                        if hasAsked { Text(hint) }
                     } icon: {
                         Image(systemName: "lock.fill").accessibilityHidden(true)
                     }
                 }
             }
-            .onReceive(refresh) { _ in isTrusted = WindowMover.isTrusted }
+            .onReceive(refresh) { _ in isShown = !isAllowed() }
         }
     }
 }

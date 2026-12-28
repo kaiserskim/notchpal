@@ -170,6 +170,8 @@ func mediaKey(_ code: Int, _ flags: NSEvent.ModifierFlags = []) {
 func settingsFrame() -> CGRect? { windows("NotchPal").first { $0.layer == 0 }?.frame }
 func openSettings() { shell("/usr/bin/open", ["build/NotchPal.app"]); _ = eventually { settingsFrame() != nil }; pause(0.8) }
 func closeSettings() { if let f = settingsFrame() { click(CGPoint(x: f.minX + 20, y: f.minY + 20)); pause(0.5) } }
+/// The setup guide has a lower title bar.
+func closeGuide() { if let f = settingsFrame() { click(CGPoint(x: f.minX + 20, y: f.minY + 15)); pause(0.5) } }
 func settingsShot(_ name: String) {
     guard let f = settingsFrame() else { return check("settings window for \(name)", false) }
     move(CGPoint(x: f.maxX + 40, y: f.maxY + 20)); pause(0.3)
