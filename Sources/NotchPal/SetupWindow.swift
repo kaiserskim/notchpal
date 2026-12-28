@@ -371,7 +371,7 @@ private struct AccessStep: View {
                             instruction(2, Text("Choose **Open System Settings**")) { EmptyView() }
                             instruction(3, Text("Turn on **NotchPal** in the list")) { EmptyView() }
                         } footer: {
-                            Footnote("This page notices by itself. macOS calls this permission Accessibility. NotchPal never sees what you type.")
+                            Footnote("This page updates by itself once it is on. macOS calls this permission Accessibility. NotchPal never sees what you type.")
                         }
                     }
                 }

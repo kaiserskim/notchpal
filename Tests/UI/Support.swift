@@ -61,7 +61,12 @@ func drag(_ p: CGPoint, steps: Int = 40) { glide(to: p, .leftMouseDragged, steps
 func scroll(_ lines: Int32) {
     CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0)!.post(tap: .cghidEventTap)
 }
-func release() { post(.leftMouseUp, pointer) }
+func release() {
+    post(.leftMouseUp, pointer); pause(0.15)
+    // A busy machine can lose an event, and then everything after it is still a drag.
+    guard CGEventSource.buttonState(.combinedSessionState, button: .left) else { return }
+    print("  the release got lost, once more"); post(.leftMouseUp, pointer)
+}
 let away = CGPoint(x: 30, y: screen.maxY - 200)
 
 // Windows

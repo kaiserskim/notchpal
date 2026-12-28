@@ -68,7 +68,7 @@ check("the guide notices", eventually { element("All set") != nil }); pause(0.6)
 check("and comes to the front", frontApp().contains("app.notchpal.NotchPal"))
 press(button: "Continue"); check("offers to try windows now", element("Drag a window up to the notch") != nil); settingsShot("g7-trial")
 openNotch(); pause(0.5); leave(); check("opening the notch counts", element("Works") != nil); settingsShot("g8-opened")
-placeTextEdit(start)
+openTextEdit(); placeTextEdit(start) // in front of the guide, which is in the middle of the screen
 grab(); drag(stop); pause(0.5); shot("a8-drag-allowed")
 check("the layouts can be used", element(choose) != nil)
 drag(tile(0, 0.25, 0.5, tiles: 5)); pause(0.4); release(); pause(1.3)
