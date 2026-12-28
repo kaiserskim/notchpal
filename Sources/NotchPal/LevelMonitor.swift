@@ -67,7 +67,7 @@ final class LevelMonitor {
     /// Listens for the special keys on the top row. The mask leaves out all
     /// other keys, so what is being typed never gets here.
     func updateTap() {
-        guard settings.showLevels, WindowMover.isTrusted else {
+        guard settings.showLevels, AppControl.isTrusted else {
             if let tap { CFMachPortInvalidate(tap) }
             tap = nil
             return
@@ -89,7 +89,7 @@ final class LevelMonitor {
     /// Returns whether macOS should not see the event.
     private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap, WindowMover.isTrusted { CGEvent.tapEnable(tap: tap, enable: true) }
+            if let tap, AppControl.isTrusted { CGEvent.tapEnable(tap: tap, enable: true) }
             return false
         }
         guard let event = NSEvent(cgEvent: event), event.type == .systemDefined, event.subtype.rawValue == 8,

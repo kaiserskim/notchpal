@@ -22,44 +22,6 @@ final class WindowMover {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
     }
 
-    static var isTrusted: Bool { AXIsProcessTrusted() }
-
-    /// Asks for the permission, and makes sure that something happens. macOS does
-    /// not ask again if it already has an entry for this app, even if that is for
-    /// an earlier build, which looks allowed in System Settings but is not.
-    static func requestAccess() {
-        guard !isTrusted, requestTask == nil else { return }
-        requestTask = Task {
-            defer { requestTask = nil }
-            await removeOldEntry()
-            // The literal value of kAXTrustedCheckOptionPrompt.
-            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-            try? await Task.sleep(for: .seconds(1))
-            let isAsking = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.accessibility.universalAccessAuthWarn" }
-            if !isTrusted, !isAsking, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                NSWorkspace.shared.open(url)
-            }
-        }
-    }
-    private static var requestTask: Task<Void, Never>?
-
-    /// Only takes a permission away, and only from this app.
-    private static func removeOldEntry() async {
-        guard let identifier = Bundle.main.bundleIdentifier else { return }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        process.arguments = ["reset", "Accessibility", identifier]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        await withCheckedContinuation { continuation in
-            process.terminationHandler = { _ in continuation.resume() }
-            do { try process.run() } catch {
-                process.terminationHandler = nil
-                continuation.resume()
-            }
-        }
-    }
-
     /// Height of the screen that defines the global coordinate origin.
     static var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
 

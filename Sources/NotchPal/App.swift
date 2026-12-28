@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settingsWindow.show()
         } else if !settings.hasFinishedSetup {
             setupWindow.show()
-        } else if settings.needsAccessibility, settings.hadAccess, !WindowMover.isTrusted {
+        } else if settings.needsAccessibility, settings.hadAccess, !AppControl.isTrusted {
             // Once is enough. After that Settings and the notch say what is missing.
             settings.hadAccess = false
             setupWindow.show(isRenewal: true)
@@ -57,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func rememberAccess() {
-        if WindowMover.isTrusted { settings.hadAccess = true }
+        if AppControl.isTrusted { settings.hadAccess = true }
     }
 
     private func makeFeatures() -> Features {

@@ -323,7 +323,10 @@ func frontApp() -> String { shell("/usr/bin/lsappinfo", ["info", "-only", "bundl
 func volume() -> Int { Int(shell("/usr/bin/osascript", ["-e", "output volume of (get volume settings)"])) ?? -1 }
 func isMuted() -> Bool { shell("/usr/bin/osascript", ["-e", "output muted of (get volume settings)"]) == "true" }
 func quit() { running().first?.terminate(); _ = eventually { running().isEmpty } }
-func launch(notch: String = "1") { shell("/usr/bin/open", ["--env", "NOTCHPAL_SIMULATE_NOTCH=\(notch)", "build/NotchPal.app"]); pause(3) }
+func launch(notch: String = "1", macOS: String? = nil) {
+    let version = macOS.map { ["--env", "NOTCHPAL_SIMULATE_MACOS=\($0)"] } ?? []
+    shell("/usr/bin/open", ["--env", "NOTCHPAL_SIMULATE_NOTCH=\(notch)"] + version + ["build/NotchPal.app"]); pause(3)
+}
 
 /// Average over a few seconds, all of NotchPal's processes.
 func cpu() -> Double {
