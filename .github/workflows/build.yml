@@ -14,8 +14,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Takes a minute on a cheap machine. The Macs only start if it passes.
+  core:
+    name: Test the logic
+    runs-on: ubuntu-latest
+    container: swift@sha256:2f011429ef0f255f22fab7f0860c613a669b7d770ac69d2477c8d76df724288e # 6.1-noble
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - run: swift test
+
   build:
     name: Test and build
+    needs: core
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -29,6 +42,17 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export VERSION="${GITHUB_REF_NAME#v}"; fi
           scripts/build-app.sh
           ditto -c -k --keepParent build/NotchPal.app build/NotchPal.zip
+      - name: Check that nothing in it can go online
+        run: |
+          APP=build/NotchPal.app/Contents
+          for FILE in "$APP/MacOS/NotchPal" "$APP/Frameworks/MediaRemoteAdapter.framework/MediaRemoteAdapter"; do
+            nm -u "$FILE" > /tmp/used.txt
+            otool -L "$FILE" >> /tmp/used.txt
+            [ -s /tmp/used.txt ]
+            if grep -E "NSURL(Session|Connection|Download)|URLSession|_(connect|socket|getaddrinfo|nw_[a-z_]+)$|CF(Socket|HTTP|StreamCreatePair)|(Network|CFNetwork|WebKit)\.framework" /tmp/used.txt; then
+              echo "$FILE uses the network" >&2; exit 1
+            fi
+          done
       - name: Check that the media helper loads
         run: |
           /usr/bin/perl build/NotchPal.app/Contents/Resources/mediaremote-adapter.pl \
@@ -39,9 +63,12 @@ jobs:
           path: build/NotchPal.zip
           if-no-files-found: error
 
-  # Looks for memory errors and data races while the tests run.
+  # Looks for memory errors and data races while the tests run. A merged pull
+  # request has been through it already.
   sanitize:
     name: Test with ${{ matrix.sanitizer }} sanitizer
+    needs: core
+    if: github.ref != 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
@@ -74,7 +101,10 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: NotchPal
-      - run: gh release create "$GITHUB_REF_NAME" NotchPal.zip --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" NotchPal.zip --generate-notes --notes "$NOTES"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          NOTES: >-
+            This app is not signed with an Apple developer account, so macOS blocks it the first time.
+            See [how to install it](https://github.com/${{ github.repository }}#install).

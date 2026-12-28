@@ -53,7 +53,8 @@ struct ShelfView: View {
     }
 }
 
-private struct ActionLabel: View {
+/// Button face used below the content of a tab.
+struct ActionLabel: View {
     let title: String
     let symbol: String
 
@@ -94,6 +95,17 @@ private struct ShelfActions: View {
             .disabled(formats.isEmpty)
             .help(formats.isEmpty ? "These files cannot be converted to the same format. Select fewer." : "Convert to another format")
 
+            // These two only show up when they make sense.
+            if shelf.canMerge {
+                Button { shelf.mergeTargets() } label: { ActionLabel("Merge", "doc.on.doc.fill") }
+                    .buttonStyle(HoverButtonStyle(shape: Capsule()))
+                    .help("Merge these PDFs into one")
+            } else if shelf.canCopyText {
+                Button { shelf.copyTextOfTargets() } label: { ActionLabel("Copy Text", "text.viewfinder") }
+                    .buttonStyle(HoverButtonStyle(shape: Capsule()))
+                    .help("Copy the text in the image")
+            }
+
             Button { shelf.copy() } label: { ActionLabel("Copy", "doc.on.doc") }
                 .buttonStyle(HoverButtonStyle(shape: Capsule()))
 
@@ -132,18 +144,28 @@ private struct ShelfActions: View {
 }
 
 /// Short-lived result of the last action, in a row of its own.
-struct ShelfNote: View {
-    let shelf: ShelfStore
+struct StatusRow: View {
+    let status: StatusCenter
+    let tab: NotchTab
 
     var body: some View {
         HStack(spacing: 6) {
-            if shelf.runningConversions > 0 {
+            if let work = status.work.last(where: { $0.tab == tab }) {
                 ProgressView().controlSize(.small)
-                Text("Converting…")
-            } else if let message = shelf.message {
+                Text(work.text)
+            } else if let message = status.message, message.tab == tab {
                 Image(systemName: message.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                     .foregroundStyle(message.isError ? Color.orange : Color.green)
                 Text(message.text).lineLimit(2).minimumScaleFactor(0.8)
+                if let undo = message.undo {
+                    Button {
+                        status.clear()
+                        undo()
+                    } label: {
+                        Text("Undo").fixedSize().padding(.horizontal, 8).frame(height: 20)
+                    }
+                    .buttonStyle(HoverButtonStyle(shape: Capsule(), idleOpacity: 0.15))
+                }
             }
         }
         .font(.system(size: 11, weight: .medium))
@@ -196,16 +218,9 @@ struct ShelfItemView: View {
         }
         .overlay(alignment: .topTrailing) {
             if isHovered {
-                Button { shelf.remove([item]) } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 8, weight: .bold))
-                        .frame(width: 18, height: 18)
-                        .background(Color.black.opacity(0.7), in: Circle())
-                }
-                .buttonStyle(HoverButtonStyle(shape: Circle(), idleOpacity: 0.15))
-                .padding(2)
-                .help("Remove from the shelf. The file stays where it is.")
-                .accessibilityLabel("Remove \(item.url.lastPathComponent)")
+                RemoveButton(name: item.url.lastPathComponent) { shelf.remove([item]) }
+                    .padding(2)
+                    .help("Remove from the shelf. The file stays where it is.")
             }
         }
         .onHover { isHovered = $0 }
@@ -242,6 +257,8 @@ struct ShelfItemView: View {
             convert.submenu = submenu
             menu.addItem(convert)
         }
+        if shelf.canMerge { menu.addItem(ActionMenuItem("Merge PDFs") { shelf.mergeTargets() }) }
+        if shelf.canCopyText { menu.addItem(ActionMenuItem("Copy Text") { shelf.copyTextOfTargets() }) }
         menu.addItem(ActionMenuItem("Copy") { shelf.copy() })
         menu.addItem(ActionMenuItem("AirDrop…") { shelf.airDrop() })
         menu.addItem(.separator())

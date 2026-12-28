@@ -6,10 +6,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 [ "${CI:-}" = true ] || { echo "Only for throwaway CI machines, see the comment in this file." >&2; exit 1; }
 
+SUITE="${1:?basics, features, settings, models or permission}"
 WORK="$HOME/uitest"
 SHOTS="$PWD/build/screenshots"
 mkdir -p "$WORK/files" "$WORK/dest" "$SHOTS" "$WORK/FakePlayer.app/Contents/MacOS"
-swiftc -swift-version 5 Tests/UI/Driver.swift -o "$WORK/driver"
+swiftc -swift-version 5 Tests/UI/Support.swift "Tests/UI/$SUITE/main.swift" -o "$WORK/driver"
 swiftc -swift-version 5 Tests/UI/FakePlayer.swift -o "$WORK/FakePlayer.app/Contents/MacOS/FakePlayer"
 P="$WORK/FakePlayer.app/Contents/Info.plist"
 plutil -create xml1 "$P"
@@ -24,9 +25,19 @@ printf 'Quarterly report\n\nRevenue went up.\n' > "$WORK/report.txt"
 textutil -convert docx -output "$WORK/files/report.docx" "$WORK/report.txt"
 sips -s format png -Z 640 Resources/AppIcon.icns --out "$WORK/files/photo.png" >/dev/null
 
+swiftc -swift-version 5 Tests/UI/MakeFiles.swift -o "$WORK/make-files"
+mkdir -p "$WORK/papers"
+"$WORK/make-files" "$WORK/papers"
+
+# A permission for another build does not count for this one.
+REQUIREMENT=NULL
+if [ "$SUITE" = permission ]; then
+    echo 'cdhash H"0123456789abcdef0123456789abcdef01234567"' | csreq -r- -b "$WORK/other-build"
+    REQUIREMENT="X'$(xxd -p "$WORK/other-build" | tr -d '\n')'"
+fi
 sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
-    "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier) \
-     VALUES ('kTCCServiceAccessibility', 'app.notchpal.NotchPal', 0, 2, 4, 1, 0, 'UNUSED');"
+    "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, indirect_object_identifier_type, indirect_object_identifier) \
+     VALUES ('kTCCServiceAccessibility', 'app.notchpal.NotchPal', 0, 2, 4, 1, $REQUIREMENT, 0, 'UNUSED');"
 
 open --env NOTCHPAL_SIMULATE_NOTCH=1 build/NotchPal.app
 sleep 4

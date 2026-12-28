@@ -7,6 +7,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     private let settings: Preferences
     private let openSettings: () -> Void
     private var item: NSStatusItem?
+    private var removal: NSKeyValueObservation?
 
     init(settings: Preferences, openSettings: @escaping () -> Void) {
         self.settings = settings
@@ -26,8 +27,14 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             let menu = NSMenu()
             menu.delegate = self
             item.menu = menu
+            // Lets it be dragged out of the menu bar with ⌘, like those of macOS.
+            item.behavior = .removalAllowed
+            removal = item.observe(\.isVisible) { [settings] item, _ in
+                MainActor.assumeIsolated { if !item.isVisible { settings.showMenuBarIcon = false } }
+            }
             self.item = item
         } else if !isShown, let item {
+            removal = nil
             NSStatusBar.system.removeStatusItem(item)
             self.item = nil
         }
@@ -36,14 +43,11 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let settings = settings
-        func addSwitch(_ title: String, _ keyPath: ReferenceWritableKeyPath<Preferences, Bool>) {
-            let item = ActionMenuItem(title) { settings[keyPath: keyPath].toggle() }
-            item.state = settings[keyPath: keyPath] ? .on : .off
+        for feature in Feature.allCases {
+            let item = ActionMenuItem(feature.title) { settings[keyPath: feature.isOn].toggle() }
+            item.state = settings[keyPath: feature.isOn] ? .on : .off
             menu.addItem(item)
         }
-        addSwitch("Music", \.showMusic)
-        addSwitch("Files", \.showFiles)
-        addSwitch("Window Layouts", \.windowSnapping)
         menu.addItem(.separator())
         menu.addItem(ActionMenuItem("Settings…", key: ",") { [openSettings] in openSettings() })
         menu.addItem(ActionMenuItem("Hide Menu Bar Icon") { settings.showMenuBarIcon = false })
@@ -51,17 +55,34 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         menu.addItem(ActionMenuItem("Quit NotchPal", key: "q") { NSApp.terminate(nil) })
     }
 
-    /// A screen with a notch.
+    /// The outline of a display that dips around the notch, in one thin line
+    /// like the symbols of macOS next to it.
     private static let icon: NSImage = {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
-            NSColor.black.set()
-            let screen = NSBezierPath(roundedRect: NSRect(x: 1.75, y: 3.75, width: 14.5, height: 10.5), xRadius: 2.5, yRadius: 2.5)
-            screen.lineWidth = 1.5
-            screen.stroke()
-            NSBezierPath(roundedRect: NSRect(x: 5.5, y: 3, width: 7, height: 4), xRadius: 1.5, yRadius: 1.5).fill()
+        let image = NSImage(size: NSSize(width: 18, height: 14), flipped: true) { _ in
+            NSColor.black.setStroke()
+            outline.stroke()
             return true
         }
         image.isTemplate = true
         return image
+    }()
+
+    private static let outline: NSBezierPath = {
+        let (left, right, top, bottom, radius) = (1.65, 16.35, 1.65, 12.35, 2.8)
+        let (notchLeft, notchRight, notchBottom) = (5.6, 12.4, 4.0)
+        let corners: [(x: Double, y: Double, radius: Double)] = [
+            (notchLeft, top, 0.6), (notchLeft, notchBottom, 1.1), (notchRight, notchBottom, 1.1), (notchRight, top, 0.6),
+            (right, top, radius), (right, bottom, radius), (left, bottom, radius), (left, top, radius),
+        ]
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: 5, y: top))
+        for (index, corner) in corners.enumerated() {
+            let next = index + 1 < corners.count ? NSPoint(x: corners[index + 1].x, y: corners[index + 1].y) : NSPoint(x: 5, y: top)
+            path.appendArc(from: NSPoint(x: corner.x, y: corner.y), to: next, radius: corner.radius)
+        }
+        path.close()
+        path.lineWidth = 1.3
+        path.lineJoinStyle = .round
+        return path
     }()
 }
